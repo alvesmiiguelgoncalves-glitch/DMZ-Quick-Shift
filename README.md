@@ -15,9 +15,13 @@ Addon para o **DragonMine Z 2.2.1** (Forge 1.20.1).
 Favoritos ficam em `config/dmzquickshift_favorites.json`.
 
 ## Compilar
-1. Copie o jar do DMZ para `libs/dragonminez-2.2.1.jar` (renomeie).
-2. Copie `gradlew`, `gradlew.bat` e a pasta `gradle/` do repositório do DMZ (ou de outro mod Forge 1.20.1).
-3. `./gradlew build` (Java 17). O jar sai em `build/libs/`.
+Este projeto é um addon separado: ele **não contém** o DragonMine Z, só depende dele (`mods.toml`).
+
+**Pelo GitHub:** a cada push na `main`, o workflow `.github/workflows/build.yml` baixa o DMZ do Modrinth e compila.
+Baixe o jar em **Actions > (último build) > Artifacts > dmz-quickshift**.
+
+**Na sua máquina:** baixe o DMZ 2.2.1 (Modrinth/CurseForge), coloque em `libs/dragonminez-2.2.1.jar`
+e rode `gradle build` (Java 17, Gradle 8.8 ou o `gradlew` de outro mod Forge). O jar sai em `build/libs/`.
 
 Instale o jar no cliente **e** no servidor, junto com o DMZ.
 
