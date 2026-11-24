@@ -1,0 +1,43 @@
+name: Build
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      # O DragonMine Z NAO fica neste repositorio: ele e baixado do Modrinth so para compilar.
+      - name: Download DragonMine Z (Modrinth)
+        run: |
+          mkdir -p libs
+          curl -sf 'https://api.modrinth.com/v2/project/dragonminez/version?loaders=%5B%22forge%22%5D&game_versions=%5B%221.20.1%22%5D' -o versions.json
+          URL=$(jq -r '[.[] | select(.version_number | test("2\\.2\\.1"))][0].files | (map(select(.primary))[0] // .[0]).url' versions.json)
+          if [ -z "$URL" ] || [ "$URL" = "null" ]; then
+            echo "DragonMine Z 2.2.1 nao encontrado no Modrinth. Versoes disponiveis:"
+            jq -r '.[].version_number' versions.json
+            exit 1
+          fi
+          curl -sfL "$URL" -o libs/dragonminez-2.2.1.jar
+
+      - uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: 8.8
+
+      - name: Build
+        run: gradle build --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dmz-quickshift
+          path: build/libs/*.jar
