@@ -1,0 +1,40 @@
+plugins {
+    id 'eclipse'
+    id 'net.minecraftforge.gradle' version '[6.0.16,6.2)'
+}
+
+version = '1.0.0'
+group = 'com.quickshift'
+base { archivesName = 'dmz-quickshift-1.20.1' }
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+minecraft {
+    mappings channel: 'official', version: '1.20.1'
+    runs {
+        client {
+            workingDirectory project.file('run')
+            property 'forge.logging.console.level', 'debug'
+            mods { dmzquickshift { source sourceSets.main } }
+        }
+    }
+}
+
+repositories {
+    // Coloque o jar do DragonMine Z em libs/ com o nome: dragonminez-2.2.1.jar
+    flatDir { dir 'libs' }
+}
+
+dependencies {
+    minecraft 'net.minecraftforge:forge:1.20.1-47.3.0'
+    compileOnly fg.deobf('local:dragonminez:2.2.1')
+}
+
+tasks.named('processResources') {
+    inputs.property 'version', project.version
+    filesMatching('META-INF/mods.toml') { expand 'version': project.version }
+}
+
+tasks.named('jar') {
+    manifest { attributes 'Implementation-Version': project.version }
+}

@@ -1,0 +1,30 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="GPL-3.0"
+
+[[mods]]
+modId="dmzquickshift"
+version="${version}"
+displayName="DMZ: Quick Shift"
+description='''Addon do DragonMine Z: favorite ate 4 transformacoes (botao direito no menu de Habilidades) e use o modo de transformacao rapida.'''
+
+[[dependencies.dmzquickshift]]
+modId="forge"
+mandatory=true
+versionRange="[47,)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.dmzquickshift]]
+modId="minecraft"
+mandatory=true
+versionRange="[1.20.1]"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.dmzquickshift]]
+modId="dragonminez"
+mandatory=true
+versionRange="[2.2.1,)"
+ordering="AFTER"
+side="BOTH"
