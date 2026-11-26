@@ -3,6 +3,8 @@ package com.quickshift;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.network.NetworkDirection;
 import net.minecraftforge.network.NetworkEvent;
 import net.minecraftforge.network.NetworkRegistry;
@@ -32,6 +34,8 @@ public final class Net {
                 ModePacket::handle, Optional.of(NetworkDirection.PLAY_TO_SERVER));
         CHANNEL.registerMessage(id++, ActionPacket.class, ActionPacket::encode, ActionPacket::decode,
                 ActionPacket::handle, Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(id++, OwnsPacket.class, OwnsPacket::encode, OwnsPacket::decode,
+                OwnsPacket::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
     }
 
     /** Liga/desliga o modo rapido e envia a lista de favoritos (o servidor revalida tudo). */
@@ -106,6 +110,30 @@ public final class Net {
                 if (m.type == ASCEND) QuickShiftServer.ascend(p);
                 else if (m.type == DESCEND) QuickShiftServer.descend(p);
             });
+            c.setPacketHandled(true);
+        }
+    }
+
+    /** Servidor -> cliente: "o addon cuida da tecla de transformar agora?" (true) ou "o DMZ nativo cuida" (false). */
+    public static final class OwnsPacket {
+        public final boolean owns;
+
+        public OwnsPacket(boolean owns) {
+            this.owns = owns;
+        }
+
+        public static void encode(OwnsPacket m, FriendlyByteBuf b) {
+            b.writeBoolean(m.owns);
+        }
+
+        public static OwnsPacket decode(FriendlyByteBuf b) {
+            return new OwnsPacket(b.readBoolean());
+        }
+
+        public static void handle(OwnsPacket m, Supplier<NetworkEvent.Context> ctx) {
+            NetworkEvent.Context c = ctx.get();
+            c.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
+                    () -> () -> com.quickshift.client.ClientEvents.setOwnsAscend(m.owns)));
             c.setPacketHandled(true);
         }
     }

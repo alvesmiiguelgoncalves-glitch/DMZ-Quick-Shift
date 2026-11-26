@@ -8,17 +8,22 @@ import com.dragonminez.common.network.S2C.StatsSyncS2C;
 import com.dragonminez.common.stats.StatsCapability;
 import com.dragonminez.common.stats.StatsData;
 import com.dragonminez.common.stats.StatsProvider;
+import com.dragonminez.common.stats.character.Status;
+import com.dragonminez.common.stats.extras.ActionMode;
 import com.dragonminez.common.util.TransformationItemCostHelper;
 import com.dragonminez.common.util.TransformationsHelper;
 import com.quickshift.Fav;
+import com.quickshift.Net;
 import com.quickshift.QuickShiftMod;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
+import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.registries.RegistryObject;
 
 import java.util.ArrayDeque;
@@ -31,23 +36,30 @@ import java.util.UUID;
 /**
  * Modo rapido (servidor).
  *
- * No modo rapido o addon assume a tecla de transformar e a de destransformar do DMZ (o cliente "silencia"
- * essas teclas e manda pacotes para ca). Assim:
- *  - a troca vai DIRETO para a forma favorita (inclusive entre formas do mesmo grupo, ex.: SSJ God -> SSJ Blue);
- *  - cada troca guarda um historico proprio, e a destransformacao volta passo a passo por ele
- *    (o DMZ guarda so UMA forma anterior);
- *  - depois do ultimo favorito (3+ favoritos) segue a proxima forma normal do DMZ (SSJ3 -> SSJ4).
+ * A cada instante o addon sabe qual e o PROXIMO favorito (o "alvo"). Ele aponta o seletor do DMZ para o alvo
+ * e pergunta ao proprio DMZ se a transformacao nativa (G lento / instantanea) chega naquela forma:
+ *  - chega  -> o DMZ cuida (animacao, carga lenta, etc.) e o addon so acompanha o resultado;
+ *  - nao chega (ex.: voltar do SSJ Blue para o SSJ God, mesmo grupo) -> o addon assume a tecla e troca direto.
+ * A destransformacao e sempre do addon, com historico proprio (o DMZ guarda so 1 forma anterior).
+ * Depois do ultimo favorito (3+ favoritos) o DMZ volta ao normal (seletor de formas dele).
  */
 @Mod.EventBusSubscriber(modid = QuickShiftMod.MODID)
 public final class QuickShiftServer {
     private static final int MAX_HISTORY = 32;
     private static final Map<UUID, State> STATES = new HashMap<>();
 
-    private record Snap(String fg, String fn, String sg, String sn) {}
+    private record Snap(String fg, String fn, String sg, String sn) {
+        boolean hasForm() { return !fn.isEmpty(); }
+        boolean hasStack() { return !sn.isEmpty(); }
+        boolean empty() { return !hasForm() && !hasStack(); }
+    }
 
     private static final class State {
         List<Fav> favs = List.of();
         int next = 0;
+        Snap last = null;                 // ultimo estado visto (para detectar transformacao nativa)
+        boolean owns = false;             // o addon cuida da tecla de transformar?
+        boolean ownsSent = false;
         final Deque<Snap> history = new ArrayDeque<>();
     }
 
@@ -61,10 +73,12 @@ public final class QuickShiftServer {
         State old = STATES.get(p.getUUID());
         State s = new State();
         s.favs = List.copyOf(favs);
-        if (old != null) {            // lista de favoritos mudou com o modo ligado: mantem o historico
-            s.history.addAll(old.history);
-        }
+        if (old != null) s.history.addAll(old.history);
         STATES.put(p.getUUID(), s);
+        StatsProvider.get(StatsCapability.INSTANCE, p).ifPresent(stats -> {
+            s.last = snap(stats.getCharacter());
+            resync(stats.getCharacter(), s);
+        });
     }
 
     @SubscribeEvent
@@ -72,42 +86,146 @@ public final class QuickShiftServer {
         STATES.remove(e.getEntity().getUUID());
     }
 
-    // ------------------------------------------------------------------ transformar
+    // ------------------------------------------------------------------ tick: acompanha o DMZ nativo e aponta o alvo
+
+    @SubscribeEvent
+    public static void onTick(TickEvent.PlayerTickEvent e) {
+        if (e.phase != TickEvent.Phase.END || !(e.player instanceof ServerPlayer p)) return;
+        if (p.tickCount % 2 != 0) return;
+        State s = STATES.get(p.getUUID());
+        if (s == null) return;
+        StatsProvider.get(StatsCapability.INSTANCE, p).ifPresent(stats -> tick(p, stats, s));
+    }
+
+    private static void tick(ServerPlayer p, StatsData stats, State s) {
+        var ch = stats.getCharacter();
+        Snap cur = snap(ch);
+        if (s.last == null) s.last = cur;
+
+        if (!cur.equals(s.last)) {
+            Snap before = s.last;
+            s.last = cur;
+            if (cur.empty()) {
+                s.history.clear();
+                s.next = 0;
+            } else {
+                afterNativeChange(p, stats, s, before, cur);
+            }
+        }
+        steerAndFlag(p, stats, s);
+    }
+
+    /** O DMZ transformou o jogador sozinho (G lento / instantanea): guarda historico e avanca o ponteiro. */
+    private static void afterNativeChange(ServerPlayer p, StatsData stats, State s, Snap before, Snap cur) {
+        var ch = stats.getCharacter();
+        List<Fav> f = s.favs;
+        pushSnap(s, before);
+
+        boolean baseChanged = !(before.fg().equals(cur.fg()) && before.fn().equals(cur.fn()));
+        boolean stackChanged = !(before.sg().equals(cur.sg()) && before.sn().equals(cur.sn()));
+        int j = -1;
+        if (baseChanged) j = indexOf(f, false, cur.fg(), cur.fn());
+        else if (stackChanged) j = indexOf(f, true, cur.sg(), cur.sn());
+        if (j < 0) return;   // forma fora dos favoritos (ex.: SSJ4 depois do ultimo): ponteiro fica como esta
+
+        if (baseChanged && favoriteStackActive(ch, f)) {
+            // Chegou numa forma base favorita: o stack favorito (Kaio-ken) perde a forma.
+            clearStack(p, ch);
+            StatsSyncS2C.sendRequested(p);
+            s.last = snap(ch);
+        }
+        s.next = nextAfter(ch, f, j);
+    }
+
+    private static void steerAndFlag(ServerPlayer p, StatsData stats, State s) {
+        var ch = stats.getCharacter();
+        List<Fav> f = s.favs;
+        int n = f.size();
+        boolean owns;
+
+        if (s.next >= n) {
+            owns = false;                       // depois do ultimo favorito: DMZ normal
+        } else {
+            Fav d = f.get(s.next);
+            if (sat(ch, d)) {
+                owns = true;                    // ja esta nela: so o addon sabe tirar o stack (Kaio-ken <-> SSJ)
+            } else if (!selectable(stats, d)) {
+                owns = false;
+            } else {
+                steer(p, stats, d);
+                owns = !nativeReaches(stats, ch, d);
+            }
+        }
+
+        if (owns != s.owns || !s.ownsSent) {
+            s.owns = owns;
+            s.ownsSent = true;
+            Net.CHANNEL.send(PacketDistributor.PLAYER.with(() -> p), new Net.OwnsPacket(owns));
+        }
+    }
+
+    /** Aponta o seletor de formas do DMZ para o alvo (o seletor do jogador e ignorado no modo rapido). */
+    private static void steer(ServerPlayer p, StatsData stats, Fav fav) {
+        var ch = stats.getCharacter();
+        Status st = stats.getStatus();
+        boolean dirty = false;
+        if (fav.stack) {
+            if (!(fav.group.equals(ch.getSelectedStackFormGroup()) && fav.name.equals(ch.getSelectedStackForm()))) {
+                ch.setSelectedStackFormGroup(fav.group);
+                ch.setSelectedStackForm(fav.name);
+                dirty = true;
+            }
+            if (st.getSelectedAction() != ActionMode.STACK) {
+                st.setSelectedAction(ActionMode.STACK);
+                dirty = true;
+            }
+        } else {
+            if (!(fav.group.equals(ch.getSelectedFormGroup()) && fav.name.equals(ch.getSelectedForm()))) {
+                ch.setSelectedFormGroup(fav.group);
+                ch.setSelectedForm(fav.name);
+                dirty = true;
+            }
+            if (st.getSelectedAction() != ActionMode.FORM) {
+                st.setSelectedAction(ActionMode.FORM);
+                dirty = true;
+            }
+        }
+        if (dirty) StatsSyncS2C.sendRequested(p);
+    }
+
+    /** O DMZ, do jeito dele, transformaria exatamente no alvo? */
+    private static boolean nativeReaches(StatsData stats, com.dragonminez.common.stats.character.Character ch, Fav d) {
+        if (d.stack) {
+            FormConfig.FormData nf = TransformationsHelper.getNextAvailableStackForm(stats);
+            return nf != null && d.name.equals(nf.getName()) && d.group.equals(ch.getSelectedStackFormGroup());
+        }
+        FormConfig.FormData nf = TransformationsHelper.getNextAvailableForm(stats);
+        String g = TransformationsHelper.getTransformTargetGroup(stats);
+        return nf != null && g != null && g.equals(d.group) && d.name.equals(nf.getName());
+    }
+
+    private static boolean selectable(StatsData stats, Fav d) {
+        return d.stack
+                ? TransformationsHelper.isSelectableStackForm(stats, d.group, d.name)
+                : TransformationsHelper.isSelectableForm(stats, d.group, d.name);
+    }
+
+    // ------------------------------------------------------------------ transformar (so quando o DMZ nativo nao alcanca)
 
     public static void ascend(ServerPlayer p) {
         State s = STATES.get(p.getUUID());
-        if (s == null) return;
+        if (s == null || !s.owns) return;
         StatsProvider.get(StatsCapability.INSTANCE, p).ifPresent(stats -> doAscend(p, stats, s));
     }
 
     private static void doAscend(ServerPlayer p, StatsData stats, State s) {
         var ch = stats.getCharacter();
         List<Fav> f = s.favs;
-        int n = f.size();
+        if (s.next >= f.size()) return;
 
-        // Ressincroniza o ponteiro com o estado real do jogador.
-        if (!ch.hasActiveForm() && !ch.hasActiveStackForm()) {
-            s.next = 0;
-            s.history.clear();
-        } else {
-            int j = -1;
-            for (int i = 0; i < n; i++) if (sat(ch, f.get(i))) j = i;
-            if (j >= 0) s.next = nextAfter(ch, f, j);
-        }
-
-        if (s.next < n) {
-            int idx = s.next;
-            if (applyFav(p, stats, s, f, f.get(idx))) s.next = nextAfter(ch, f, idx);
-        } else if (n > 2) {
-            // Depois do ultimo favorito: proxima forma normal do DMZ (ex.: SSJ3 -> SSJ4).
-            FormConfig.FormData nf = TransformationsHelper.getNextAvailableForm(stats);
-            String g = TransformationsHelper.getTransformTargetGroup(stats);
-            if (nf == null || g == null || g.isEmpty()) {
-                msg(p, "§7Quick Shift: não há próxima forma");
-            } else {
-                applyBase(p, stats, s, g, nf.getName());
-            }
-        }
+        int idx = s.next;
+        if (applyFav(p, stats, s, f, f.get(idx))) s.next = nextAfter(ch, f, idx);
+        s.last = snap(ch);
     }
 
     private static boolean applyFav(ServerPlayer p, StatsData stats, State s, List<Fav> f, Fav t) {
@@ -128,7 +246,7 @@ public final class QuickShiftServer {
                     return false;
                 }
             }
-            push(s, ch);
+            pushSnap(s, snap(ch));
             float[] snap = stats.snapshotMultiplierResources();
             ch.recordPreviousStackForm();
             ch.setActiveStackForm(t.group, t.name);
@@ -146,7 +264,7 @@ public final class QuickShiftServer {
         if (sat(ch, t)) {
             // Ja esta nela: so tira o stack favorito que estiver por cima (Kaio-ken <-> SSJ).
             if (favoriteStackActive(ch, f)) {
-                push(s, ch);
+                pushSnap(s, snap(ch));
                 clearStack(p, ch);
                 sound(p, MainSounds.INSTA_FORM_OFF);
                 StatsSyncS2C.sendRequested(p);
@@ -158,31 +276,22 @@ public final class QuickShiftServer {
             return false;
         }
         boolean dropStack = favoriteStackActive(ch, f);
-        applyBase(p, stats, s, t.group, t.name);
-        if (dropStack) {
-            clearStack(p, ch);
-            StatsSyncS2C.sendRequested(p);
+        pushSnap(s, snap(ch));
+        float[] snap = stats.snapshotMultiplierResources();
+        ch.recordPreviousForm();
+        ch.setActiveForm(t.group, t.name);
+        TransformationItemCostHelper.clearFormDurationSecondsRemaining(p);
+        if (!ch.getFormsUsedBefore().getFormGroup(t.group).contains(t.name)) {
+            ch.getFormsUsedBefore().putForm(t.group, t.name);
         }
+        stats.restoreMultiplierGains(p, snap);
+        if (dropStack) clearStack(p, ch);
+        sound(p, MainSounds.INSTA_FORM_ON);
+        StatsSyncS2C.sendRequested(p);
         return true;
     }
 
-    /** Define a forma base DIRETO (sem passar pela fila sequencial do DMZ). */
-    private static void applyBase(ServerPlayer p, StatsData stats, State s, String group, String name) {
-        var ch = stats.getCharacter();
-        push(s, ch);
-        float[] snap = stats.snapshotMultiplierResources();
-        ch.recordPreviousForm();
-        ch.setActiveForm(group, name);
-        TransformationItemCostHelper.clearFormDurationSecondsRemaining(p);
-        if (!ch.getFormsUsedBefore().getFormGroup(group).contains(name)) {
-            ch.getFormsUsedBefore().putForm(group, name);
-        }
-        stats.restoreMultiplierGains(p, snap);
-        sound(p, MainSounds.INSTA_FORM_ON);
-        StatsSyncS2C.sendRequested(p);
-    }
-
-    // ------------------------------------------------------------------ destransformar
+    // ------------------------------------------------------------------ destransformar (sempre do addon)
 
     public static void descend(ServerPlayer p) {
         State s = STATES.get(p.getUUID());
@@ -199,18 +308,18 @@ public final class QuickShiftServer {
         }
         Snap sn = s.history.pollFirst();
         if (sn == null) {
-            // Sem historico: comportamento simples (tira o stack, depois volta ao base).
+            // Sem historico: tira o stack; depois volta ao base.
             if (ch.hasActiveStackForm()) clearStack(p, ch);
             else TransformationsHelper.revertToBaseForm(p, stats);
         } else {
             // Forma base primeiro (revertToBase pode limpar o stack), depois o stack.
-            if (sn.fn().isEmpty()) {
+            if (!sn.hasForm()) {
                 if (ch.hasActiveForm()) TransformationsHelper.revertToBaseForm(p, stats);
             } else if (!(ch.hasActiveForm() && sn.fg().equals(ch.getActiveFormGroup())
                     && sn.fn().equals(ch.getActiveForm()))) {
                 ch.setActiveForm(sn.fg(), sn.fn());
             }
-            if (sn.sn().isEmpty()) {
+            if (!sn.hasStack()) {
                 if (ch.hasActiveStackForm()) clearStack(p, ch);
             } else if (!(ch.hasActiveStackForm() && sn.sg().equals(ch.getActiveStackFormGroup())
                     && sn.sn().equals(ch.getActiveStackForm()))) {
@@ -219,17 +328,52 @@ public final class QuickShiftServer {
         }
         sound(p, MainSounds.INSTA_FORM_OFF);
         StatsSyncS2C.sendRequested(p);
+        s.last = snap(ch);
+        if (s.last.empty()) {
+            s.history.clear();
+            s.next = 0;
+        } else {
+            resync(ch, s);
+        }
     }
 
     // ------------------------------------------------------------------ utilitarios
 
-    private static void push(State s, com.dragonminez.common.stats.character.Character ch) {
+    private static Snap snap(com.dragonminez.common.stats.character.Character ch) {
         String fg = ch.hasActiveForm() ? ch.getActiveFormGroup() : "";
         String fn = ch.hasActiveForm() ? ch.getActiveForm() : "";
         String sg = ch.hasActiveStackForm() ? ch.getActiveStackFormGroup() : "";
         String sn = ch.hasActiveStackForm() ? ch.getActiveStackForm() : "";
-        s.history.addFirst(new Snap(fg == null ? "" : fg, fn == null ? "" : fn, sg == null ? "" : sg, sn == null ? "" : sn));
+        return new Snap(nz(fg), nz(fn), nz(sg), nz(sn));
+    }
+
+    private static String nz(String v) {
+        return v == null ? "" : v;
+    }
+
+    private static void pushSnap(State s, Snap snap) {
+        s.history.addFirst(snap);
         while (s.history.size() > MAX_HISTORY) s.history.removeLast();
+    }
+
+    /** Aponta o ponteiro para o favorito seguinte ao mais alto que o jogador ja esta usando. */
+    private static void resync(com.dragonminez.common.stats.character.Character ch, State s) {
+        List<Fav> f = s.favs;
+        if (!ch.hasActiveForm() && !ch.hasActiveStackForm()) {
+            s.next = 0;
+            return;
+        }
+        int j = -1;
+        for (int i = 0; i < f.size(); i++) if (sat(ch, f.get(i))) j = i;
+        if (j >= 0) s.next = nextAfter(ch, f, j);
+    }
+
+    private static int indexOf(List<Fav> f, boolean stack, String group, String name) {
+        for (int i = 0; i < f.size(); i++) {
+            Fav x = f.get(i);
+            if (x.stack == stack && x.group.equals(group) && x.name.equals(name)) return i;
+        }
+        return -1;
     }
 
     private static void clearStack(ServerPlayer p, com.dragonminez.common.stats.character.Character ch) {
