@@ -30,8 +30,8 @@ public final class Net {
         int id = 0;
         CHANNEL.registerMessage(id++, ModePacket.class, ModePacket::encode, ModePacket::decode,
                 ModePacket::handle, Optional.of(NetworkDirection.PLAY_TO_SERVER));
-        CHANNEL.registerMessage(id++, AdvancePacket.class, AdvancePacket::encode, AdvancePacket::decode,
-                AdvancePacket::handle, Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(id++, ActionPacket.class, ActionPacket::encode, ActionPacket::decode,
+                ActionPacket::handle, Optional.of(NetworkDirection.PLAY_TO_SERVER));
     }
 
     /** Liga/desliga o modo rapido e envia a lista de favoritos (o servidor revalida tudo). */
@@ -80,21 +80,31 @@ public final class Net {
         }
     }
 
-    /** Enviado quando o jogador aperta a tecla de transformar com o modo rapido ligado. */
-    public static final class AdvancePacket {
-        public AdvancePacket() {}
+    /** Tecla de transformar (ASCEND) ou de destransformar (DESCEND) apertada no modo rapido. */
+    public static final class ActionPacket {
+        public static final byte ASCEND = 0;
+        public static final byte DESCEND = 1;
+        public final byte type;
 
-        public static void encode(AdvancePacket m, FriendlyByteBuf b) {}
-
-        public static AdvancePacket decode(FriendlyByteBuf b) {
-            return new AdvancePacket();
+        public ActionPacket(byte type) {
+            this.type = type;
         }
 
-        public static void handle(AdvancePacket m, Supplier<NetworkEvent.Context> ctx) {
+        public static void encode(ActionPacket m, FriendlyByteBuf b) {
+            b.writeByte(m.type);
+        }
+
+        public static ActionPacket decode(FriendlyByteBuf b) {
+            return new ActionPacket(b.readByte());
+        }
+
+        public static void handle(ActionPacket m, Supplier<NetworkEvent.Context> ctx) {
             NetworkEvent.Context c = ctx.get();
             c.enqueueWork(() -> {
                 ServerPlayer p = c.getSender();
-                if (p != null) QuickShiftServer.advance(p);
+                if (p == null) return;
+                if (m.type == ASCEND) QuickShiftServer.ascend(p);
+                else if (m.type == DESCEND) QuickShiftServer.descend(p);
             });
             c.setPacketHandled(true);
         }
