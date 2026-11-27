@@ -60,6 +60,7 @@ public final class QuickShiftServer {
         Snap last = null;                 // ultimo estado visto (para detectar transformacao nativa)
         boolean owns = false;             // o addon cuida da tecla de transformar?
         boolean ownsSent = false;
+        long lastActionTick = -100;       // evita 2 trocas do addon coladas
         final Deque<Snap> history = new ArrayDeque<>();
     }
 
@@ -91,7 +92,6 @@ public final class QuickShiftServer {
     @SubscribeEvent
     public static void onTick(TickEvent.PlayerTickEvent e) {
         if (e.phase != TickEvent.Phase.END || !(e.player instanceof ServerPlayer p)) return;
-        if (p.tickCount % 2 != 0) return;
         State s = STATES.get(p.getUUID());
         if (s == null) return;
         StatsProvider.get(StatsCapability.INSTANCE, p).ifPresent(stats -> tick(p, stats, s));
@@ -120,6 +120,24 @@ public final class QuickShiftServer {
         var ch = stats.getCharacter();
         List<Fav> f = s.favs;
         pushSnap(s, before);
+        s.lastActionTick = p.level().getGameTime();
+
+        // Resultado nativo inesperado (ex.: SSJ2 no meio do caminho porque a tecla foi apertada antes do aviso
+        // chegar ao cliente): corrige direto para o alvo, sem guardar a forma intermediaria no historico.
+        if (s.next < f.size()) {
+            Fav target = f.get(s.next);
+            boolean hit = target.stack
+                    ? target.group.equals(cur.sg()) && target.name.equals(cur.sn())
+                    : target.group.equals(cur.fg()) && target.name.equals(cur.fn());
+            if (!hit) {
+                int idx = s.next;
+                if (applyFav(p, stats, s, f, target, false)) {
+                    s.next = nextAfter(ch, f, idx);
+                    s.last = snap(ch);
+                    return;
+                }
+            }
+        }
 
         boolean baseChanged = !(before.fg().equals(cur.fg()) && before.fn().equals(cur.fn()));
         boolean stackChanged = !(before.sg().equals(cur.sg()) && before.sn().equals(cur.sn()));
@@ -215,6 +233,7 @@ public final class QuickShiftServer {
     public static void ascend(ServerPlayer p) {
         State s = STATES.get(p.getUUID());
         if (s == null || !s.owns) return;
+        if (p.level().getGameTime() - s.lastActionTick < 3) return;
         StatsProvider.get(StatsCapability.INSTANCE, p).ifPresent(stats -> doAscend(p, stats, s));
     }
 
@@ -224,11 +243,13 @@ public final class QuickShiftServer {
         if (s.next >= f.size()) return;
 
         int idx = s.next;
-        if (applyFav(p, stats, s, f, f.get(idx))) s.next = nextAfter(ch, f, idx);
+        if (applyFav(p, stats, s, f, f.get(idx), true)) s.next = nextAfter(ch, f, idx);
         s.last = snap(ch);
+        s.lastActionTick = p.level().getGameTime();
+        steerAndFlag(p, stats, s);   // avisa o cliente NA HORA (reduz a janela de corrida)
     }
 
-    private static boolean applyFav(ServerPlayer p, StatsData stats, State s, List<Fav> f, Fav t) {
+    private static boolean applyFav(ServerPlayer p, StatsData stats, State s, List<Fav> f, Fav t, boolean record) {
         var ch = stats.getCharacter();
         if (t.stack) {
             if (sat(ch, t)) return true;
@@ -246,7 +267,7 @@ public final class QuickShiftServer {
                     return false;
                 }
             }
-            pushSnap(s, snap(ch));
+            if (record) pushSnap(s, snap(ch));
             float[] snap = stats.snapshotMultiplierResources();
             ch.recordPreviousStackForm();
             ch.setActiveStackForm(t.group, t.name);
@@ -264,7 +285,7 @@ public final class QuickShiftServer {
         if (sat(ch, t)) {
             // Ja esta nela: so tira o stack favorito que estiver por cima (Kaio-ken <-> SSJ).
             if (favoriteStackActive(ch, f)) {
-                pushSnap(s, snap(ch));
+                if (record) pushSnap(s, snap(ch));
                 clearStack(p, ch);
                 sound(p, MainSounds.INSTA_FORM_OFF);
                 StatsSyncS2C.sendRequested(p);
@@ -276,7 +297,7 @@ public final class QuickShiftServer {
             return false;
         }
         boolean dropStack = favoriteStackActive(ch, f);
-        pushSnap(s, snap(ch));
+        if (record) pushSnap(s, snap(ch));
         float[] snap = stats.snapshotMultiplierResources();
         ch.recordPreviousForm();
         ch.setActiveForm(t.group, t.name);
@@ -335,6 +356,8 @@ public final class QuickShiftServer {
         } else {
             resync(ch, s);
         }
+        s.lastActionTick = p.level().getGameTime();
+        steerAndFlag(p, stats, s);
     }
 
     // ------------------------------------------------------------------ utilitarios

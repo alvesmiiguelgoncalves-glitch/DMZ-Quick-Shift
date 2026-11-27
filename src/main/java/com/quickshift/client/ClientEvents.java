@@ -75,19 +75,21 @@ public final class ClientEvents {
         while (ClientModEvents.TOGGLE_KEY.consumeClick()) toggleMode(mc);
 
         boolean free = mc.screen == null && !physicalDown(mc, KeyBinds.SECOND_FUNCTION_KEY);
-        // So manda a troca para o servidor quando o addon e quem cuida da tecla (o DMZ nativo nao alcanca a forma).
-        boolean ascDown = quickMode && free && ownsAscend
+        // O estado FISICO das teclas e acompanhado SEMPRE (mesmo quando o DMZ nativo cuida delas): assim, segurar G
+        // durante uma transformacao nativa nao conta como um aperto novo quando o addon assume a tecla.
+        boolean ascRaw = quickMode && free
                 && (physicalDown(mc, KeyBinds.ACTION_KEY) || physicalDown(mc, KeyBinds.INSTANT_TRANSFORM));
-        boolean desDown = quickMode && free && physicalDown(mc, KeyBinds.DESCEND);
+        boolean desRaw = quickMode && free && physicalDown(mc, KeyBinds.DESCEND);
 
-        if (ascDown && !ascendWasDown) {
+        // So manda a troca quando o addon e quem cuida da tecla (o DMZ nativo nao alcanca a forma).
+        if (ascRaw && !ascendWasDown && ownsAscend) {
             Net.CHANNEL.sendToServer(new Net.ActionPacket(Net.ActionPacket.ASCEND));
         }
-        if (desDown && !descendWasDown) {
+        if (desRaw && !descendWasDown) {
             Net.CHANNEL.sendToServer(new Net.ActionPacket(Net.ActionPacket.DESCEND));
         }
-        ascendWasDown = ascDown;
-        descendWasDown = desDown;
+        ascendWasDown = ascRaw;
+        descendWasDown = desRaw;
     }
 
     @SubscribeEvent
