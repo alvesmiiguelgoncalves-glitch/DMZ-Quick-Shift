@@ -3,9 +3,11 @@
 Addon para o **DragonMine Z 2.2.1** (Forge 1.20.1).
 
 ## Como usar
-1. No menu de **Habilidades > Formas**, clique com o **botão direito** numa forma para favoritar (máx. 4).
+1. Clique com o **botão direito** numa forma para favoritar (máx. 4), no menu de **Habilidades > Formas** ou no
+   **Seletor de Formas** (menu radial).
    Um número + ★ dourado aparece ao lado da forma, na ordem em que foi favoritada. Clique de novo para remover.
-2. Aperte **U** para entrar no modo rápido (aperte U de novo para voltar ao normal).
+2. Aperte **U** para entrar no modo rápido (aperte U de novo para voltar ao normal). Uma ★ dourada aparece ao lado
+   direito da hotbar enquanto ele estiver ligado.
 3. No modo rápido, o addon aponta o seletor do DMZ para o **próximo favorito** (o seletor de formas do jogador é ignorado):
    - **G (Ação) lento, Transformação Instantânea:** o DMZ cuida normalmente (carga, animação...) quando consegue chegar
      na forma favorita. Quando não consegue (ex.: voltar do SSJ Blue para o SSJ God, mesmo grupo), o addon assume a

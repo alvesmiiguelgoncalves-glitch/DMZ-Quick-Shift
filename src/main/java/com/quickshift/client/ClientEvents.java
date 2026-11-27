@@ -1,5 +1,6 @@
 package com.quickshift.client;
 
+import com.dragonminez.client.gui.UtilityMenuScreen;
 import com.dragonminez.client.gui.character.SkillsMenuScreen;
 import com.dragonminez.client.util.KeyBinds;
 import com.dragonminez.common.config.ConfigManager;
@@ -230,14 +231,114 @@ public final class ClientEvents {
         if (mc.player != null) mc.player.displayClientMessage(Component.literal(text), true);
     }
 
+    /** Modo rapido ligado: so uma estrelinha dourada, ao lado direito da hotbar, la embaixo. */
     @SubscribeEvent
     public static void onHud(RenderGuiEvent.Post e) {
         if (!quickMode) return;
         GuiGraphics g = e.getGuiGraphics();
         Minecraft mc = Minecraft.getInstance();
-        String text = "★ Quick Shift";
-        int w = mc.font.width(text);
-        g.drawString(mc.font, text, (g.guiWidth() - w) / 2, 4, GOLD, true);
+        int x = g.guiWidth() / 2 + 91 + 26;
+        int y = g.guiHeight() - 19;
+        g.drawString(mc.font, "★", x, y, GOLD, true);
+    }
+
+    /** Favorita / desfavorita uma forma (usado pelo menu de Habilidades e pelo Seletor de Formas). */
+    private static void toggleFavorite(Minecraft mc, Fav fav) {
+        List<Fav> favs = FavoriteStore.get();
+        if (favs.contains(fav)) {
+            favs.remove(fav);
+            msg(mc, "§7Quick Shift: forma removida dos favoritos");
+        } else {
+            if (favs.size() >= QuickShiftMod.MAX_FAVORITES) {
+                msg(mc, "§cQuick Shift: máximo de " + QuickShiftMod.MAX_FAVORITES + " favoritos");
+                return;
+            }
+            StatsData stats = StatsProvider.get(StatsCapability.INSTANCE, mc.player).orElse(null);
+            boolean ok = stats != null && (fav.stack
+                    ? TransformationsHelper.isSelectableStackForm(stats, fav.group, fav.name)
+                    : TransformationsHelper.isSelectableForm(stats, fav.group, fav.name));
+            if (!ok) {
+                msg(mc, "§cQuick Shift: essa forma ainda não está liberada");
+                return;
+            }
+            favs.add(fav);
+            msg(mc, "§6Quick Shift: favorito #" + favs.size());
+        }
+        FavoriteStore.save();
+        if (quickMode) {
+            if (favs.isEmpty()) {
+                exitQuickMode(true);
+            } else {
+                Net.CHANNEL.sendToServer(new Net.ModePacket(true, new ArrayList<>(favs)));
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ Seletor de Formas (menu radial)
+
+    /** Clique direito numa forma do Seletor de Formas = favoritar / desfavoritar (o clique nativo seleciona a forma). */
+    @SubscribeEvent
+    public static void onRadialClick(ScreenEvent.MouseButtonPressed.Pre e) {
+        if (!(e.getScreen() instanceof UtilityMenuScreen screen) || e.getButton() != 1) return;
+        try {
+            Fav fav = hoveredRadialForm(screen, e.getMouseX(), e.getMouseY());
+            if (fav == null) return;
+            toggleFavorite(Minecraft.getInstance(), fav);
+            e.setCanceled(true);
+        } catch (Throwable t) {
+            // Nunca derrubar o menu do DMZ por causa do addon.
+        }
+    }
+
+    /** Dica ao passar o mouse numa forma: mostra a estrela dourada com o numero, ou como favoritar. */
+    @SubscribeEvent
+    public static void onRadialRender(ScreenEvent.Render.Post e) {
+        if (!(e.getScreen() instanceof UtilityMenuScreen screen)) return;
+        try {
+            Fav fav = hoveredRadialForm(screen, e.getMouseX(), e.getMouseY());
+            if (fav == null) return;
+            int idx = FavoriteStore.get().indexOf(fav);
+            GuiGraphics g = e.getGuiGraphics();
+            Minecraft mc = Minecraft.getInstance();
+            g.pose().pushPose();
+            g.pose().translate(0, 0, 400);
+            if (idx >= 0) {
+                g.drawString(mc.font, (idx + 1) + "★", e.getMouseX() + 10, e.getMouseY() + 10, GOLD, true);
+            } else {
+                g.drawString(mc.font, "☆ botão direito: favoritar", e.getMouseX() + 10, e.getMouseY() + 10, 0xAAAAAA, true);
+            }
+            g.pose().popPose();
+        } catch (Throwable t) {
+            // ignora
+        }
+    }
+
+    /** Forma sob o mouse no Seletor de Formas (null se nao for uma forma). */
+    private static Fav hoveredRadialForm(UtilityMenuScreen screen, double mouseX, double mouseY) throws Exception {
+        float cx = ((Number) invoke(screen, "getUiWidth")).floatValue() / 2f;
+        float cy = ((Number) invoke(screen, "getUiHeight")).floatValue() / 2f;
+        double ux = ((Number) invoke(screen, "toUiX", mouseX)).doubleValue();
+        double uy = ((Number) invoke(screen, "toUiY", mouseY)).doubleValue();
+        float scale = ((Number) invoke(screen, "computeOpenScale")).floatValue();
+        Object hover = invoke(screen, "resolveHover", cx, cy, ux, uy, scale);
+        if (hover == null) return null;
+        Object node = field(hover, "deepest");
+        if (node == null) return null;
+
+        Class<?> c = node.getClass();
+        while (c != null && !c.getSimpleName().equals("FormSelectNode")) c = c.getSuperclass();
+        if (c == null) return null;
+        String group = (String) readDeclared(c, node, "group");
+        String form = (String) readDeclared(c, node, "form");
+        boolean stack = (Boolean) readDeclared(c, node, "stack");
+        if (group == null || form == null) return null;
+        return new Fav(group, form, stack);
+    }
+
+    private static Object readDeclared(Class<?> c, Object o, String name) throws Exception {
+        Field f = c.getDeclaredField(name);
+        f.setAccessible(true);
+        return f.get(o);
     }
 
     // ------------------------------------------------------------------ menu de Habilidades
@@ -262,39 +363,7 @@ public final class ClientEvents {
             String name = data.getName();
             boolean stack = ConfigManager.getStackFormGroup(group) != null;
 
-            Minecraft mc = Minecraft.getInstance();
-            List<Fav> favs = FavoriteStore.get();
-            Fav fav = new Fav(group, name, stack);
-
-            if (favs.contains(fav)) {
-                favs.remove(fav);
-                msg(mc, "§7Quick Shift: forma removida dos favoritos");
-            } else {
-                if (favs.size() >= QuickShiftMod.MAX_FAVORITES) {
-                    msg(mc, "§cQuick Shift: máximo de " + QuickShiftMod.MAX_FAVORITES + " favoritos");
-                    e.setCanceled(true);
-                    return;
-                }
-                StatsData stats = StatsProvider.get(StatsCapability.INSTANCE, mc.player).orElse(null);
-                boolean ok = stats != null && (stack
-                        ? TransformationsHelper.isSelectableStackForm(stats, group, name)
-                        : TransformationsHelper.isSelectableForm(stats, group, name));
-                if (!ok) {
-                    msg(mc, "§cQuick Shift: essa forma ainda não está liberada");
-                    e.setCanceled(true);
-                    return;
-                }
-                favs.add(fav);
-                msg(mc, "§6Quick Shift: favorito #" + favs.size());
-            }
-            FavoriteStore.save();
-            if (quickMode) {
-                if (favs.isEmpty()) {
-                    exitQuickMode(true);
-                } else {
-                    Net.CHANNEL.sendToServer(new Net.ModePacket(true, new ArrayList<>(favs)));
-                }
-            }
+            toggleFavorite(Minecraft.getInstance(), new Fav(group, name, stack));
             e.setCanceled(true);
         } catch (Throwable t) {
             // Nunca derrubar o menu do DMZ por causa do addon.
