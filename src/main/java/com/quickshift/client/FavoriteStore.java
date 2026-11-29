@@ -31,6 +31,7 @@ public final class FavoriteStore {
                 if (Files.exists(p)) {
                     List<Fav> l = GSON.fromJson(Files.readString(p), new TypeToken<List<Fav>>() {}.getType());
                     if (l != null) FAVS.addAll(l);
+                    while (FAVS.size() > com.quickshift.QSConfig.maxFavorites()) FAVS.remove(FAVS.size() - 1);
                 }
             } catch (Exception ignored) {
             }

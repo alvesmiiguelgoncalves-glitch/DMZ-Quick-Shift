@@ -61,7 +61,7 @@ public final class Net {
         public static ModePacket decode(FriendlyByteBuf b) {
             boolean enabled = b.readBoolean();
             int n = b.readVarInt();
-            if (n < 0 || n > QuickShiftMod.MAX_FAVORITES) {
+            if (n < 0 || n > QuickShiftMod.HARD_MAX_FAVORITES) {
                 throw new IllegalArgumentException("Quick Shift: too many favorites");
             }
             List<Fav> list = new ArrayList<>();
