@@ -12,7 +12,9 @@ import com.dragonminez.common.stats.character.Status;
 import com.dragonminez.common.stats.extras.ActionMode;
 import com.dragonminez.common.util.TransformationItemCostHelper;
 import com.dragonminez.common.util.TransformationsHelper;
+import com.quickshift.FavRules;
 import com.quickshift.Fav;
+import com.quickshift.QSConfig;
 import com.quickshift.Net;
 import com.quickshift.QuickShiftMod;
 import net.minecraft.network.chat.Component;
@@ -67,16 +69,26 @@ public final class QuickShiftServer {
     private QuickShiftServer() {}
 
     public static void setMode(ServerPlayer p, boolean on, List<Fav> favs) {
-        if (!on || favs.isEmpty() || favs.size() > QuickShiftMod.MAX_FAVORITES) {
+        if (!on || favs.isEmpty() || favs.size() > QuickShiftMod.HARD_MAX_FAVORITES) {
             STATES.remove(p.getUUID());
             return;
         }
-        State old = STATES.get(p.getUUID());
-        State s = new State();
-        s.favs = List.copyOf(favs);
-        if (old != null) s.history.addAll(old.history);
-        STATES.put(p.getUUID(), s);
         StatsProvider.get(StatsCapability.INSTANCE, p).ifPresent(stats -> {
+            // O servidor revalida: limite de favoritos e maestria minima (config do servidor).
+            List<Fav> ok = new java.util.ArrayList<>();
+            for (Fav f : favs) {
+                if (ok.size() >= QSConfig.maxFavorites()) break;
+                if (FavRules.masteryError(stats, f) == null) ok.add(f);
+            }
+            if (ok.isEmpty()) {
+                STATES.remove(p.getUUID());
+                return;
+            }
+            State old = STATES.get(p.getUUID());
+            State s = new State();
+            s.favs = List.copyOf(ok);
+            if (old != null) s.history.addAll(old.history);
+            STATES.put(p.getUUID(), s);
             s.last = snap(stats.getCharacter());
             resync(stats.getCharacter(), s);
         });
@@ -171,7 +183,10 @@ public final class QuickShiftServer {
                 owns = false;
             } else {
                 steer(p, stats, d);
-                owns = !nativeReaches(stats, ch, d);
+                // Base favorita com stack favorito (Kaio-ken) por cima: o addon troca E tira o stack no MESMO tick.
+                // Se o DMZ nativo fizesse a troca e o addon tirasse o stack depois, o cliente veria 2 mudancas
+                // coladas e a transicao suave do DMZ (que parte da forma anterior) se perderia.
+                owns = !nativeReaches(stats, ch, d) || (!d.stack && favoriteStackActive(ch, f));
             }
         }
 

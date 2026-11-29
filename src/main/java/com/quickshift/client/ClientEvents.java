@@ -1,6 +1,9 @@
 package com.quickshift.client;
 
 import com.dragonminez.client.gui.UtilityMenuScreen;
+import com.dragonminez.client.gui.hud.HudStyle;
+import com.dragonminez.client.gui.hud.layout.HudElement;
+import com.dragonminez.client.gui.hud.layout.HudLayout;
 import com.dragonminez.client.gui.character.SkillsMenuScreen;
 import com.dragonminez.client.util.KeyBinds;
 import com.dragonminez.common.config.ConfigManager;
@@ -11,6 +14,8 @@ import com.dragonminez.common.stats.StatsProvider;
 import com.dragonminez.common.util.TransformationsHelper;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.quickshift.Fav;
+import com.quickshift.FavRules;
+import com.quickshift.QSConfig;
 import com.quickshift.Net;
 import com.quickshift.QuickShiftMod;
 import net.minecraft.client.KeyMapping;
@@ -231,15 +236,38 @@ public final class ClientEvents {
         if (mc.player != null) mc.player.displayClientMessage(Component.literal(text), true);
     }
 
-    /** Modo rapido ligado: so uma estrelinha dourada, ao lado direito da hotbar, la embaixo. */
+    /**
+     * Modo rapido ligado: uma estrelinha dourada colada no HUD do DMZ. A posicao acompanha o estilo de HUD
+     * escolhido (Xenoverse, Compacto, Moderno, Vanilla) e o lugar onde o jogador moveu o HUD no editor.
+     */
     @SubscribeEvent
     public static void onHud(RenderGuiEvent.Post e) {
         if (!quickMode) return;
         GuiGraphics g = e.getGuiGraphics();
         Minecraft mc = Minecraft.getInstance();
-        int x = g.guiWidth() / 2 + 91 + 26;
-        int y = g.guiHeight() - 19;
-        g.drawString(mc.font, "★", x, y, GOLD, true);
+        float x = g.guiWidth() / 2f + 91 + 26;   // reserva: ao lado direito da hotbar
+        float y = g.guiHeight() - 15f;
+        try {
+            HudStyle style = HudStyle.current();
+            HudElement element = style == HudStyle.VANILLA ? HudElement.MC_RIGHT : HudElement.MAIN;
+            HudLayout.Box box = HudLayout.resolve(element, g.guiWidth(), g.guiHeight());
+            if (box != null && box.visible()) {
+                float fx;
+                float fy;
+                switch (style) {
+                    case XENOVERSE -> { fx = 0.866f; fy = 0.715f; }  // ao lado do fim das barras, parte de baixo
+                    case COMPACT -> { fx = 0.0f; fy = 0.935f; }      // canto inferior esquerdo
+                    case MODERN -> { fx = 1.046f; fy = 0.12f; }      // a direita da barra de vida
+                    default -> { fx = 1.078f; fy = 0.65f; }          // a direita das barras (Vanilla)
+                }
+                if (box.mirrored()) fx = 1f - fx;
+                x = box.x() + box.width() * fx;
+                y = box.y() + box.height() * fy;
+            }
+        } catch (Throwable t) {
+            // usa a posicao de reserva
+        }
+        g.drawString(mc.font, "★", Math.round(x - mc.font.width("★") / 2f), Math.round(y - 4), GOLD, true);
     }
 
     /** Favorita / desfavorita uma forma (usado pelo menu de Habilidades e pelo Seletor de Formas). */
@@ -249,8 +277,8 @@ public final class ClientEvents {
             favs.remove(fav);
             msg(mc, "§7Quick Shift: forma removida dos favoritos");
         } else {
-            if (favs.size() >= QuickShiftMod.MAX_FAVORITES) {
-                msg(mc, "§cQuick Shift: máximo de " + QuickShiftMod.MAX_FAVORITES + " favoritos");
+            if (favs.size() >= QSConfig.maxFavorites()) {
+                msg(mc, "§cQuick Shift: máximo de " + QSConfig.maxFavorites() + " favoritos");
                 return;
             }
             StatsData stats = StatsProvider.get(StatsCapability.INSTANCE, mc.player).orElse(null);
@@ -259,6 +287,11 @@ public final class ClientEvents {
                     : TransformationsHelper.isSelectableForm(stats, fav.group, fav.name));
             if (!ok) {
                 msg(mc, "§cQuick Shift: essa forma ainda não está liberada");
+                return;
+            }
+            String masteryError = FavRules.masteryError(stats, fav);
+            if (masteryError != null) {
+                msg(mc, "§cQuick Shift: " + masteryError);
                 return;
             }
             favs.add(fav);
@@ -290,27 +323,106 @@ public final class ClientEvents {
         }
     }
 
-    /** Dica ao passar o mouse numa forma: mostra a estrela dourada com o numero, ou como favoritar. */
+    /** Estrelas numeradas (menores) nas formas favoritas + dica fixa no canto inferior direito. */
     @SubscribeEvent
     public static void onRadialRender(ScreenEvent.Render.Post e) {
         if (!(e.getScreen() instanceof UtilityMenuScreen screen)) return;
+        GuiGraphics g = e.getGuiGraphics();
+        Minecraft mc = Minecraft.getInstance();
         try {
-            Fav fav = hoveredRadialForm(screen, e.getMouseX(), e.getMouseY());
-            if (fav == null) return;
-            int idx = FavoriteStore.get().indexOf(fav);
-            GuiGraphics g = e.getGuiGraphics();
-            Minecraft mc = Minecraft.getInstance();
-            g.pose().pushPose();
-            g.pose().translate(0, 0, 400);
-            if (idx >= 0) {
-                g.drawString(mc.font, (idx + 1) + "★", e.getMouseX() + 10, e.getMouseY() + 10, GOLD, true);
-            } else {
-                g.drawString(mc.font, "☆ botão direito: favoritar", e.getMouseX() + 10, e.getMouseY() + 10, 0xAAAAAA, true);
-            }
-            g.pose().popPose();
+            drawRadialFavorites(screen, g, mc);
         } catch (Throwable t) {
-            // ignora
+            // so deixa de desenhar as estrelas
         }
+        drawRightClickHint(g, mc, screen.width, screen.height);
+    }
+
+    /** "pressione [mouse com o botao direito] para favoritar", no canto inferior direito. */
+    private static void drawRightClickHint(GuiGraphics g, Minecraft mc, int w, int h) {
+        String before = "pressione ";
+        String after = " para favoritar";
+        int iconW = 9;
+        int total = mc.font.width(before) + iconW + 2 + mc.font.width(after);
+        int x = w - total - 8;
+        int y = h - 16;
+        g.pose().pushPose();
+        g.pose().translate(0, 0, 400);
+        g.drawString(mc.font, before, x, y, 0xDDDDDD, true);
+        int ix = x + mc.font.width(before) + 1;
+        int iy = y - 2;
+        // icone de mouse: contorno claro, corpo escuro, botao direito destacado em dourado
+        g.fill(ix, iy, ix + 9, iy + 12, 0xFFCCCCCC);
+        g.fill(ix + 1, iy + 1, ix + 8, iy + 11, 0xFF2B2B2B);
+        g.fill(ix + 5, iy + 1, ix + 8, iy + 5, GOLD | 0xFF000000);
+        g.fill(ix + 4, iy + 1, ix + 5, iy + 5, 0xFFCCCCCC);
+        g.fill(ix + 1, iy + 5, ix + 8, iy + 6, 0xFFCCCCCC);
+        g.drawString(mc.font, after, ix + 11, y, 0xDDDDDD, true);
+        g.pose().popPose();
+    }
+
+    /**
+     * Desenha "1★", "2★"... (pequenos) no canto das formas favoritas do menu radial.
+     * Repete a mesma geometria que o DMZ usa para posicionar as fatias: cada anel (nivel) tem raio proprio e os
+     * filhos ficam distribuidos em torno do angulo do pai.
+     */
+    private static void drawRadialFavorites(UtilityMenuScreen screen, GuiGraphics g, Minecraft mc) throws Exception {
+        List<Fav> favs = FavoriteStore.get();
+        if (favs.isEmpty()) return;
+        List<?> chain = (List<?>) field(screen, "chain");
+        List<?> base = (List<?>) field(screen, "baseNodes");
+        if (chain.isEmpty()) return;
+        int baseIdx = base.indexOf(chain.get(0));
+        if (baseIdx < 0) return;
+
+        float uiScale = ((Number) invoke(screen, "getUiScale")).floatValue();
+        float scale = ((Number) invoke(screen, "computeOpenScale")).floatValue();
+        float cx = ((Number) invoke(screen, "getUiWidth")).floatValue() / 2f;
+        float cy = ((Number) invoke(screen, "getUiHeight")).floatValue() / 2f;
+
+        float parentAngle = ((Number) invoke(screen, "baseCenter", baseIdx)).floatValue();
+        for (int level = 1; level <= chain.size(); level++) {
+            Object parent = chain.get(level - 1);
+            List<?> kids = (List<?>) invoke(screen, "visibleChildren", parent);
+            int n = kids.size();
+            if (n == 0) break;
+            float arc = ((Number) invoke(screen, "childArcDeg", level)).floatValue();
+            float mid = (86f + (level - 1) * 42f + 21f) * scale;
+            Object next = level < chain.size() ? chain.get(level) : null;
+            float nextAngle = parentAngle;
+
+            for (int i = 0; i < n; i++) {
+                float a = parentAngle + (i - (n - 1) / 2f) * arc;
+                Object kid = kids.get(i);
+                if (kid == next) nextAngle = a;
+                Fav f = formOfNode(kid);
+                int idx = f == null ? -1 : favs.indexOf(f);
+                if (idx < 0) continue;
+
+                double rad = Math.toRadians(a);
+                float px = cx + (float) (mid * Math.cos(rad));
+                float py = cy + (float) (mid * Math.sin(rad));
+                g.pose().pushPose();
+                g.pose().scale(uiScale, uiScale, 1f);
+                g.pose().translate(px + 9 * scale, py - 13 * scale, 400);
+                g.pose().scale(0.65f, 0.65f, 1f);
+                g.drawString(mc.font, (idx + 1) + "★", 0, 0, GOLD, true);
+                g.pose().popPose();
+            }
+            parentAngle = nextAngle;
+        }
+    }
+
+    /** Forma (grupo/nome/stack) de um no do menu radial; null se o no nao for uma forma. */
+    private static Fav formOfNode(Object node) throws Exception {
+        if (node == null) return null;
+        Class<?> c = node.getClass();
+        while (c != null && !c.getSimpleName().equals("FormSelectNode")) c = c.getSuperclass();
+        if (c == null) return null;
+        String group = (String) readDeclared(c, node, "group");
+        String form = (String) readDeclared(c, node, "form");
+        boolean stack = (Boolean) readDeclared(c, node, "stack");
+        if (group == null || form == null) return null;
+        return new Fav(group, form, stack);
     }
 
     /** Forma sob o mouse no Seletor de Formas (null se nao for uma forma). */
@@ -325,14 +437,7 @@ public final class ClientEvents {
         Object node = field(hover, "deepest");
         if (node == null) return null;
 
-        Class<?> c = node.getClass();
-        while (c != null && !c.getSimpleName().equals("FormSelectNode")) c = c.getSuperclass();
-        if (c == null) return null;
-        String group = (String) readDeclared(c, node, "group");
-        String form = (String) readDeclared(c, node, "form");
-        boolean stack = (Boolean) readDeclared(c, node, "stack");
-        if (group == null || form == null) return null;
-        return new Fav(group, form, stack);
+        return formOfNode(node);
     }
 
     private static Object readDeclared(Class<?> c, Object o, String name) throws Exception {
