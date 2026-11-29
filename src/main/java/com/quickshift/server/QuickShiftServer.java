@@ -17,6 +17,9 @@ import com.quickshift.Fav;
 import com.quickshift.QSConfig;
 import com.quickshift.Net;
 import com.quickshift.QuickShiftMod;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
@@ -48,6 +51,7 @@ import java.util.UUID;
 @Mod.EventBusSubscriber(modid = QuickShiftMod.MODID)
 public final class QuickShiftServer {
     private static final int MAX_HISTORY = 32;
+    private static final String HISTORY_KEY = "dmzquickshift_history";
     private static final Map<UUID, State> STATES = new HashMap<>();
 
     private record Snap(String fg, String fn, String sg, String sn) {
@@ -88,8 +92,11 @@ public final class QuickShiftServer {
             State s = new State();
             s.favs = List.copyOf(ok);
             if (old != null) s.history.addAll(old.history);
+            else loadHistory(p, s);          // o historico sobrevive a sair e entrar no jogo
             STATES.put(p.getUUID(), s);
             s.last = snap(stats.getCharacter());
+            if (s.last.empty()) s.history.clear();
+            saveHistory(p, s);
             resync(stats.getCharacter(), s);
         });
     }
@@ -123,6 +130,7 @@ public final class QuickShiftServer {
             } else {
                 afterNativeChange(p, stats, s, before, cur);
             }
+            saveHistory(p, s);
         }
         steerAndFlag(p, stats, s);
     }
@@ -250,6 +258,7 @@ public final class QuickShiftServer {
         if (s == null || !s.owns) return;
         if (p.level().getGameTime() - s.lastActionTick < 3) return;
         StatsProvider.get(StatsCapability.INSTANCE, p).ifPresent(stats -> doAscend(p, stats, s));
+        saveHistory(p, s);
     }
 
     private static void doAscend(ServerPlayer p, StatsData stats, State s) {
@@ -333,6 +342,7 @@ public final class QuickShiftServer {
         State s = STATES.get(p.getUUID());
         if (s == null) return;
         StatsProvider.get(StatsCapability.INSTANCE, p).ifPresent(stats -> doDescend(p, stats, s));
+        saveHistory(p, s);
     }
 
     private static void doDescend(ServerPlayer p, StatsData stats, State s) {
@@ -376,6 +386,29 @@ public final class QuickShiftServer {
     }
 
     // ------------------------------------------------------------------ utilitarios
+
+    /** O historico fica nos dados do jogador (NBT), entao continua la depois de sair e entrar no jogo. */
+    private static void saveHistory(ServerPlayer p, State s) {
+        ListTag list = new ListTag();
+        for (Snap sn : s.history) {
+            CompoundTag c = new CompoundTag();
+            c.putString("fg", sn.fg());
+            c.putString("fn", sn.fn());
+            c.putString("sg", sn.sg());
+            c.putString("sn", sn.sn());
+            list.add(c);
+        }
+        if (list.isEmpty()) p.getPersistentData().remove(HISTORY_KEY);
+        else p.getPersistentData().put(HISTORY_KEY, list);
+    }
+
+    private static void loadHistory(ServerPlayer p, State s) {
+        ListTag list = p.getPersistentData().getList(HISTORY_KEY, Tag.TAG_COMPOUND);
+        for (int i = 0; i < list.size() && s.history.size() < MAX_HISTORY; i++) {
+            CompoundTag c = list.getCompound(i);
+            s.history.addLast(new Snap(c.getString("fg"), c.getString("fn"), c.getString("sg"), c.getString("sn")));
+        }
+    }
 
     private static Snap snap(com.dragonminez.common.stats.character.Character ch) {
         String fg = ch.hasActiveForm() ? ch.getActiveFormGroup() : "";

@@ -248,21 +248,45 @@ public final class ClientEvents {
         float x = g.guiWidth() / 2f + 91 + 26;   // reserva: ao lado direito da hotbar
         float y = g.guiHeight() - 15f;
         try {
+            int w = g.guiWidth();
+            int h = g.guiHeight();
             HudStyle style = HudStyle.current();
-            HudElement element = style == HudStyle.VANILLA ? HudElement.MC_RIGHT : HudElement.MAIN;
-            HudLayout.Box box = HudLayout.resolve(element, g.guiWidth(), g.guiHeight());
-            if (box != null && box.visible()) {
-                float fx;
-                float fy;
-                switch (style) {
-                    case XENOVERSE -> { fx = 0.866f; fy = 0.715f; }  // ao lado do fim das barras, parte de baixo
-                    case COMPACT -> { fx = 0.0f; fy = 0.935f; }      // canto inferior esquerdo
-                    case MODERN -> { fx = 1.046f; fy = 0.12f; }      // a direita da barra de vida
-                    default -> { fx = 1.078f; fy = 0.65f; }          // a direita das barras (Vanilla)
+            if (style == HudStyle.COMPACT) {
+                // No Compacto o DMZ nao usa o bloco MAIN: usa 3 elementos de barras (L2_*), e o circulo fica no
+                // canto inferior esquerdo do conjunto. A estrela vai nesse canto.
+                float minX = Float.MAX_VALUE;
+                float maxR = -Float.MAX_VALUE;
+                float maxB = -Float.MAX_VALUE;
+                boolean any = false;
+                boolean mirrored = false;
+                for (HudElement el : new HudElement[]{HudElement.L2_HEALTH, HudElement.L2_KI, HudElement.L2_STAMINA}) {
+                    HudLayout.Box b = HudLayout.resolve(el, w, h);
+                    if (b == null || !b.visible()) continue;
+                    any = true;
+                    mirrored |= b.mirrored();
+                    minX = Math.min(minX, b.x());
+                    maxR = Math.max(maxR, b.x() + b.width());
+                    maxB = Math.max(maxB, b.y() + b.height());
                 }
-                if (box.mirrored()) fx = 1f - fx;
-                x = box.x() + box.width() * fx;
-                y = box.y() + box.height() * fy;
+                if (any) {
+                    x = mirrored ? maxR : minX;
+                    y = maxB - 3.5f;
+                }
+            } else {
+                HudElement element = style == HudStyle.VANILLA ? HudElement.MC_RIGHT : HudElement.MAIN;
+                HudLayout.Box box = HudLayout.resolve(element, w, h);
+                if (box != null && box.visible()) {
+                    float fx;
+                    float fy;
+                    switch (style) {
+                        case XENOVERSE -> { fx = 0.866f; fy = 0.715f; }  // ao lado do fim das barras, parte de baixo
+                        case MODERN -> { fx = 1.046f; fy = 0.12f; }      // a direita da barra de vida
+                        default -> { fx = 1.078f; fy = 0.65f; }          // a direita das barras (Vanilla)
+                    }
+                    if (box.mirrored()) fx = 1f - fx;
+                    x = box.x() + box.width() * fx;
+                    y = box.y() + box.height() * fy;
+                }
             }
         } catch (Throwable t) {
             // usa a posicao de reserva
@@ -334,7 +358,34 @@ public final class ClientEvents {
         } catch (Throwable t) {
             // so deixa de desenhar as estrelas
         }
-        drawRightClickHint(g, mc, screen.width, screen.height);
+        try {
+            if (hoveringFormCategory(screen, e.getMouseX(), e.getMouseY())) {
+                drawRightClickHint(g, mc, screen.width, screen.height);
+            }
+        } catch (Throwable t) {
+            // sem dica
+        }
+    }
+
+    /**
+     * Mouse sobre "Superformas", "Formas Extras", "Habilidades Empilhaveis" ou sobre uma forma dentro delas?
+     * (Os 3 grupos sao os nos cujos filhos sao formas.)
+     */
+    private static boolean hoveringFormCategory(UtilityMenuScreen screen, double mouseX, double mouseY) throws Exception {
+        float cx = ((Number) invoke(screen, "getUiWidth")).floatValue() / 2f;
+        float cy = ((Number) invoke(screen, "getUiHeight")).floatValue() / 2f;
+        double ux = ((Number) invoke(screen, "toUiX", mouseX)).doubleValue();
+        double uy = ((Number) invoke(screen, "toUiY", mouseY)).doubleValue();
+        float scale = ((Number) invoke(screen, "computeOpenScale")).floatValue();
+        Object hover = invoke(screen, "resolveHover", cx, cy, ux, uy, scale);
+        if (hover == null) return false;
+        Object node = field(hover, "deepest");
+        if (node == null) return false;
+        if (formOfNode(node) != null) return true;
+        for (Object child : (List<?>) invoke(screen, "visibleChildren", node)) {
+            if (formOfNode(child) != null) return true;
+        }
+        return false;
     }
 
     /** "pressione [mouse com o botao direito] para favoritar", no canto inferior direito. */
