@@ -1,45 +1,54 @@
 # DMZ: Quick Shift
 
-Addon para o **DragonMine Z 2.2.1** (Forge 1.20.1).
+An addon for **DragonMine Z 2.2.1** (Forge 1.20.1) by **Kittiwakey**.
 
-## Como usar
-1. Clique com o **botão direito** numa forma para favoritar (máx. 4), no menu de **Habilidades > Formas** ou no
-   **Seletor de Formas** (menu radial), onde o número e a ★ dourada aparecem pequenos na forma favorita.
-   Um número + ★ dourado aparece ao lado da forma, na ordem em que foi favoritada. Clique de novo para remover.
-2. Aperte **U** para entrar no modo rápido (aperte U de novo para voltar ao normal). Uma ★ dourada aparece junto do HUD do
-   DMZ (a posição acompanha o estilo de HUD e o lugar onde você o moveu) enquanto ele estiver ligado.
-3. No modo rápido, o addon aponta o seletor do DMZ para o **próximo favorito** (o seletor de formas do jogador é ignorado):
-   - **G (Ação) lento, Transformação Instantânea:** o DMZ cuida normalmente (carga, animação...) quando consegue chegar
-     na forma favorita. Quando não consegue (ex.: voltar do SSJ Blue para o SSJ God, mesmo grupo), o addon assume a
-     tecla e faz a troca direta e instantânea.
-   - **Destransformar:** sempre do addon, voltando passo a passo pelo histórico
-     (SSJ4 → SSJ3 → SSJ Blue → SSJ God → SSJ → base).
-   - Stack favoritado (Kaio-ken) vai por cima da forma atual; ao chegar numa forma base favorita ele é removido.
-   - Com 2 favoritos, alterna entre eles (God ⇄ Blue, Kaio-ken ⇄ SSJ).
-   - Com 3+ favoritos, depois do último o DMZ volta ao normal (SSJ3 → SSJ4...), com o seletor de formas dele.
-   - As teclas que o addon assume ficam "sem tecla" para o DMZ só enquanto ele é quem cuida delas, e voltam ao normal
-     ao sair do modo rápido, ao deslogar ou ao abrir a tela de Controles. Trocas do addon não gastam ki.
+Favorite up to 4 forms and switch between them with one key in "quick transformation mode".
 
-## Configuração
-Em **Mods > DMZ: Quick Shift > Config** (ou em `config/dmzquickshift-common.toml`):
-- **Máximo de favoritos** (1 a 8, padrão 4).
-- **Maestria mínima (%)** para favoritar uma forma (0 a 100, padrão 0 = sem requisito), em % da maestria máxima da forma.
+## How to use
+1. Right-click a form to favorite it (max 4 by default), either in **Skills > Forms** or in the **Form Selector**
+   (the radial menu). A golden number + ★ shows next to each favorite, in the order you favorited them.
+   Right-click again to remove it.
+2. Press **U** to enter quick mode (press U again to go back to normal). A golden ★ shows next to the DMZ HUD
+   (its position follows the HUD style and wherever you moved the HUD) while quick mode is on.
+3. In quick mode the addon points the DMZ form selector at your **next favorite** (your own selection in the
+   selector is ignored):
+   - **Action (G) slow transformation and Instant Transformation:** DMZ handles them normally (charge,
+     animation...) whenever it can reach the favorite form. When it cannot (for example going back from SSJ Blue
+     to SSJ God, same group), the addon takes the key and switches directly and instantly.
+   - **Descend:** always handled by the addon, walking back through your own history
+     (SSJ4 -> SSJ3 -> SSJ Blue -> SSJ God -> SSJ -> base). The history is saved with the player, so it survives
+     leaving and re-entering the game.
+   - A favorited stack (Kaio-ken) goes on top of the current form; when you reach a favorite base form it is removed.
+   - With 2 favorites it simply alternates between them (God <-> Blue, Kaio-ken <-> SSJ).
+   - With 3+ favorites, after the last one DMZ goes back to normal (SSJ3 -> SSJ4...), using its own selector.
+   - The keys the addon takes over are turned off for DMZ only while the addon owns them, and are restored when you
+     leave quick mode, log out or open the Controls screen. Addon switches cost no ki.
 
-O servidor valida os dois valores com o config dele, então em servidor vale o config do servidor.
+Favorites are stored in `config/dmzquickshift_favorites.json`.
 
-Favoritos ficam em `config/dmzquickshift_favorites.json`.
+## Configuration
+In **Mods > DMZ: Quick Shift > Config** (or `config/dmzquickshift-common.toml`):
+- **Max favorites** (1 to 8, default 4).
+- **Minimum mastery (%)** needed to favorite a form (0 to 100, default 0 = no requirement), as a % of the form's
+  maximum mastery.
 
-## Compilar
-Este projeto é um addon separado: ele **não contém** o DragonMine Z, só depende dele (`mods.toml`).
+The server validates both values with its own config, so on a server the server's config applies.
 
-**Pelo GitHub:** a cada push na `main`, o workflow `.github/workflows/build.yml` baixa o DMZ do Modrinth e compila.
-Baixe o jar em **Actions > (último build) > Artifacts > dmz-quickshift**.
+## Building
+This is a separate addon: it does **not** contain DragonMine Z, it only depends on it (see `mods.toml`).
 
-**Na sua máquina:** baixe o DMZ 2.2.1 (Modrinth/CurseForge), coloque em `libs/dragonminez-2.2.1.jar`
-e rode `gradle build` (Java 17, Gradle 8.8 ou o `gradlew` de outro mod Forge). O jar sai em `build/libs/`.
+**On GitHub:** on every push to `main`, the workflow in `.github/workflows/build.yml` downloads DMZ from Modrinth
+and builds. Get the jar from **Actions > (latest build) > Artifacts > dmz-quickshift**.
 
-Instale o jar no cliente **e** no servidor, junto com o DMZ.
+**Locally:** download DMZ 2.2.1 (Modrinth/CurseForge), put it in `libs/dragonminez-2.2.1.jar`, and run
+`gradle build` (Java 17, Gradle 8.8, or the `gradlew` of any Forge mod). The jar ends up in `build/libs/`.
 
-## Aviso
-Código escrito sem compilar nem testar no jogo. Usa campos/métodos privados do `SkillsMenuScreen` por reflexão
-(se o DMZ mudar, a estrelinha/clique pode parar de funcionar, sem crashar o menu).
+Install the jar on the client **and** the server, together with DMZ.
+
+## Warning
+Written without being compiled or fully tested in game. It uses private fields/methods of DMZ's `SkillsMenuScreen`
+and `UtilityMenuScreen` through reflection (if DMZ changes them, the stars/clicks may stop working, without
+crashing the menus).
+
+## License
+GPL-3.0. Author: Kittiwakey.

@@ -2,7 +2,7 @@ package com.quickshift;
 
 import java.util.Objects;
 
-/** Uma forma favoritada: grupo + nome da forma + se e uma stack (Kaio-ken etc). */
+/** A favorited form: group + form name + whether it is a stack (Kaio-ken etc.). */
 public final class Fav {
     public final String group;
     public final String name;

@@ -2,7 +2,7 @@ package com.quickshift;
 
 import net.minecraftforge.common.ForgeConfigSpec;
 
-/** Configuracoes (config/dmzquickshift-common.toml; tambem editaveis em Mods > DMZ: Quick Shift > Config). */
+/** Settings (config/dmzquickshift-common.toml; also editable in Mods > DMZ: Quick Shift > Config). */
 public final class QSConfig {
     public static final ForgeConfigSpec SPEC;
     public static final ForgeConfigSpec.IntValue MAX_FAVORITES;
@@ -11,9 +11,9 @@ public final class QSConfig {
     static {
         ForgeConfigSpec.Builder b = new ForgeConfigSpec.Builder();
         b.push("quickshift");
-        MAX_FAVORITES = b.comment("Quantidade maxima de formas favoritas (1 a 8).")
+        MAX_FAVORITES = b.comment("Maximum number of favorite forms (1 to 8).")
                 .defineInRange("maxFavorites", 4, 1, 8);
-        MIN_MASTERY_PERCENT = b.comment("Maestria minima (em % da maestria maxima da forma) para poder favoritar uma forma. 0 = sem requisito.")
+        MIN_MASTERY_PERCENT = b.comment("Minimum mastery (as a % of the form's maximum mastery) needed to favorite a form. 0 = no requirement.")
                 .defineInRange("minMasteryPercent", 0, 0, 100);
         b.pop();
         SPEC = b.build();

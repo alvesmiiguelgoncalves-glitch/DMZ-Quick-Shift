@@ -13,7 +13,7 @@ import net.minecraftforge.fml.ModLoadingContext;
 
 import java.util.function.IntConsumer;
 
-/** Tela simples de configuracao (Mods > DMZ: Quick Shift > Config). */
+/** Simple config screen (Mods > DMZ: Quick Shift > Config). */
 public final class QuickShiftConfigScreen extends Screen {
     private final Screen parent;
 
@@ -32,13 +32,13 @@ public final class QuickShiftConfigScreen extends Screen {
         int w = 220;
         int x = (width - w) / 2;
         int y = height / 2 - 40;
-        addRenderableWidget(new IntSlider(x, y, w, 20, "Máximo de favoritos", 1, 8,
-                QSConfig.maxFavorites(), v -> {
+        addRenderableWidget(new IntSlider(x, y, w, 20, Component.translatable("config.dmzquickshift.max_favorites"),
+                1, 8, QSConfig.maxFavorites(), v -> {
                     QSConfig.MAX_FAVORITES.set(v);
                     QSConfig.MAX_FAVORITES.save();
                 }));
-        addRenderableWidget(new IntSlider(x, y + 28, w, 20, "Maestria mínima (%)", 0, 100,
-                QSConfig.minMasteryPercent(), v -> {
+        addRenderableWidget(new IntSlider(x, y + 28, w, 20, Component.translatable("config.dmzquickshift.min_mastery"),
+                0, 100, QSConfig.minMasteryPercent(), v -> {
                     QSConfig.MIN_MASTERY_PERCENT.set(v);
                     QSConfig.MIN_MASTERY_PERCENT.save();
                 }));
@@ -50,7 +50,7 @@ public final class QuickShiftConfigScreen extends Screen {
     public void render(GuiGraphics g, int mouseX, int mouseY, float partial) {
         renderBackground(g);
         g.drawCenteredString(font, title, width / 2, height / 2 - 70, 0xFFFFFF);
-        g.drawCenteredString(font, Component.literal("Maestria 0% = sem requisito para favoritar"),
+        g.drawCenteredString(font, Component.translatable("config.dmzquickshift.note"),
                 width / 2, height / 2 + 52, 0xAAAAAA);
         super.render(g, mouseX, mouseY, partial);
     }
@@ -61,12 +61,12 @@ public final class QuickShiftConfigScreen extends Screen {
     }
 
     private static final class IntSlider extends AbstractSliderButton {
-        private final String label;
+        private final Component label;
         private final int min;
         private final int max;
         private final IntConsumer onChange;
 
-        IntSlider(int x, int y, int w, int h, String label, int min, int max, int current, IntConsumer onChange) {
+        IntSlider(int x, int y, int w, int h, Component label, int min, int max, int current, IntConsumer onChange) {
             super(x, y, w, h, Component.empty(), (current - min) / (double) (max - min));
             this.label = label;
             this.min = min;
@@ -81,7 +81,7 @@ public final class QuickShiftConfigScreen extends Screen {
 
         @Override
         protected void updateMessage() {
-            setMessage(Component.literal(label + ": " + current()));
+            setMessage(label.copy().append(Component.literal(": " + current())));
         }
 
         @Override

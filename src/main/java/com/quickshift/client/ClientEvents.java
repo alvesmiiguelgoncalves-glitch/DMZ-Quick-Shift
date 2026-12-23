@@ -18,6 +18,7 @@ import com.quickshift.FavRules;
 import com.quickshift.QSConfig;
 import com.quickshift.Net;
 import com.quickshift.QuickShiftMod;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
@@ -54,23 +55,23 @@ public final class ClientEvents {
     private static boolean backupChecked = false;
     private static boolean ownsAscend = false;
 
-    /** Teclas do DMZ que ficam "desligadas" no modo rapido -> tecla original. */
+    /** DMZ keys that are "turned off" while quick mode is on -> their original key. */
     private static final Map<KeyMapping, InputConstants.Key> SAVED = new LinkedHashMap<>();
 
     private ClientEvents() {}
 
-    // ------------------------------------------------------------------ teclas
+    // ------------------------------------------------------------------ keys
 
     /**
-     * Roda ANTES do DMZ (prioridade maxima). No modo rapido, le o estado FISICO das teclas de transformar /
-     * destransformar, manda para o servidor e "silencia" essas teclas para o DMZ nao agir junto.
+     * Runs BEFORE DMZ (highest priority). In quick mode it reads the PHYSICAL state of the transform / descend
+     * keys, tells the server, and turns those keys off for DMZ so it does not act at the same time.
      */
     @SubscribeEvent(priority = EventPriority.HIGHEST)
     public static void onClientTick(TickEvent.ClientTickEvent e) {
         Minecraft mc = Minecraft.getInstance();
         if (!backupChecked && mc.options != null) {
             backupChecked = true;
-            restoreFromBackup(mc);   // caso o jogo tenha fechado com o modo rapido ligado
+            restoreFromBackup(mc);   // in case the game was closed with quick mode on
         }
         if (mc.player == null) {
             if (quickMode) exitQuickMode(false);
@@ -81,13 +82,13 @@ public final class ClientEvents {
         while (ClientModEvents.TOGGLE_KEY.consumeClick()) toggleMode(mc);
 
         boolean free = mc.screen == null && !physicalDown(mc, KeyBinds.SECOND_FUNCTION_KEY);
-        // O estado FISICO das teclas e acompanhado SEMPRE (mesmo quando o DMZ nativo cuida delas): assim, segurar G
-        // durante uma transformacao nativa nao conta como um aperto novo quando o addon assume a tecla.
+        // The PHYSICAL key state is ALWAYS tracked (even while native DMZ handles the keys): holding G during a
+        // native transformation then does not count as a new press when the addon takes the key over.
         boolean ascRaw = quickMode && free
                 && (physicalDown(mc, KeyBinds.ACTION_KEY) || physicalDown(mc, KeyBinds.INSTANT_TRANSFORM));
         boolean desRaw = quickMode && free && physicalDown(mc, KeyBinds.DESCEND);
 
-        // So manda a troca quando o addon e quem cuida da tecla (o DMZ nativo nao alcanca a forma).
+        // Only sends the switch when the addon owns the key (native DMZ cannot reach the form).
         if (ascRaw && !ascendWasDown && ownsAscend) {
             Net.CHANNEL.sendToServer(new Net.ActionPacket(Net.ActionPacket.ASCEND));
         }
@@ -96,6 +97,7 @@ public final class ClientEvents {
         }
         ascendWasDown = ascRaw;
         descendWasDown = desRaw;
+        if (quickMode) updateDmzKeys();   // re-binds DMZ's keys only after the physical key was released
     }
 
     @SubscribeEvent
@@ -103,7 +105,7 @@ public final class ClientEvents {
         if (quickMode) exitQuickMode(false);
     }
 
-    /** Abrir a tela de Controles com o modo rapido ligado sairia mostrando as teclas desligadas. */
+    /** Opening the Controls screen in quick mode would show the turned-off keys, so leave quick mode first. */
     @SubscribeEvent
     public static void onScreenOpening(ScreenEvent.Opening e) {
         if (quickMode && e.getNewScreen() instanceof KeyBindsScreen) exitQuickMode(true);
@@ -112,17 +114,17 @@ public final class ClientEvents {
     private static void toggleMode(Minecraft mc) {
         if (!quickMode) {
             if (FavoriteStore.get().isEmpty()) {
-                msg(mc, "§cQuick Shift: favorite formas no menu de Habilidades (botão direito).");
+                msg(mc, tr(ChatFormatting.RED, "no_favorites"));
                 return;
             }
             quickMode = true;
             Net.CHANNEL.sendToServer(new Net.ModePacket(true, new ArrayList<>(FavoriteStore.get())));
             ownsAscend = false;
             updateDmzKeys();
-            msg(mc, "§6Quick Shift: modo rápido ATIVADO");
+            msg(mc, tr(ChatFormatting.GOLD, "on"));
         } else {
             exitQuickMode(true);
-            msg(mc, "§7Quick Shift: modo normal");
+            msg(mc, tr(ChatFormatting.GRAY, "off"));
         }
     }
 
@@ -137,9 +139,9 @@ public final class ClientEvents {
         }
     }
 
-    // ------------------------------------------------------------------ desligar/religar as teclas do DMZ
+    // ------------------------------------------------------------------ turning DMZ keys off / on
 
-    /** Chamado pelo servidor (OwnsPacket). */
+    /** Called when the server sends an OwnsPacket. */
     public static void setOwnsAscend(boolean owns) {
         if (ownsAscend == owns) return;
         ownsAscend = owns;
@@ -147,13 +149,17 @@ public final class ClientEvents {
     }
 
     /**
-     * Destransformar: SEMPRE do addon no modo rapido (o DMZ so lembra 1 forma anterior).
-     * Acao (G) e Transformacao Instantanea: do addon so quando o DMZ nativo nao consegue chegar na forma favorita;
-     * nos outros casos o DMZ cuida (transformacao lenta, animacao, etc.).
+     * Descend: ALWAYS handled by the addon in quick mode (DMZ only remembers 1 previous form).
+     * Action (G) and Instant Transform: handled by the addon only when native DMZ cannot reach the favorite form;
+     * otherwise DMZ handles them (slow transformation, animation, etc.).
      */
     private static void updateDmzKeys() {
         boolean takeDescend = quickMode;
-        boolean takeAscend = quickMode && ownsAscend;
+        // If the addon just took over the key and the player is still holding it, keep it unbound until it is
+        // released: otherwise DMZ would see the held key (key repeat) and transform AGAIN, skipping a form.
+        boolean heldWhileTaken = ascendWasDown
+                && (SAVED.containsKey(KeyBinds.ACTION_KEY) || SAVED.containsKey(KeyBinds.INSTANT_TRANSFORM));
+        boolean takeAscend = quickMode && (ownsAscend || heldWhileTaken);
         boolean changed = false;
         changed |= setTaken(KeyBinds.DESCEND, takeDescend);
         changed |= setTaken(KeyBinds.ACTION_KEY, takeAscend);
@@ -232,28 +238,35 @@ public final class ClientEvents {
         return false;
     }
 
-    private static void msg(Minecraft mc, String text) {
-        if (mc.player != null) mc.player.displayClientMessage(Component.literal(text), true);
+    private static void msg(Minecraft mc, Component text) {
+        if (mc.player != null) mc.player.displayClientMessage(text, true);
+    }
+
+    /** Translatable action-bar message (keys live in assets/dmzquickshift/lang). */
+    private static Component tr(ChatFormatting color, String key, Object... args) {
+        return Component.translatable("msg.dmzquickshift." + key, args).withStyle(color);
     }
 
     /**
-     * Modo rapido ligado: uma estrelinha dourada colada no HUD do DMZ. A posicao acompanha o estilo de HUD
-     * escolhido (Xenoverse, Compacto, Moderno, Vanilla) e o lugar onde o jogador moveu o HUD no editor.
+     * Quick mode on: a small golden star attached to the DMZ HUD. Its position follows the chosen HUD style
+     * (Xenoverse, Compact, Modern, Vanilla) and wherever the player moved the HUD in the HUD editor.
      */
     @SubscribeEvent
     public static void onHud(RenderGuiEvent.Post e) {
         if (!quickMode) return;
         GuiGraphics g = e.getGuiGraphics();
         Minecraft mc = Minecraft.getInstance();
-        float x = g.guiWidth() / 2f + 91 + 26;   // reserva: ao lado direito da hotbar
+        float x = g.guiWidth() / 2f + 91 + 26;   // fallback: right of the hotbar
         float y = g.guiHeight() - 15f;
+        float starScale = 1f;
+        float dx = 0f;
         try {
             int w = g.guiWidth();
             int h = g.guiHeight();
             HudStyle style = HudStyle.current();
             if (style == HudStyle.COMPACT) {
-                // No Compacto o DMZ nao usa o bloco MAIN: usa 3 elementos de barras (L2_*), e o circulo fica no
-                // canto inferior esquerdo do conjunto. A estrela vai nesse canto.
+                // Compact does not use the MAIN block: DMZ uses 3 bar elements (L2_*) and the circle sits in the
+                // bottom-left corner of the group. The star goes in that corner.
                 float minX = Float.MAX_VALUE;
                 float maxR = -Float.MAX_VALUE;
                 float maxB = -Float.MAX_VALUE;
@@ -271,6 +284,8 @@ public final class ClientEvents {
                 if (any) {
                     x = mirrored ? maxR : minX;
                     y = maxB - 3.5f;
+                    starScale = 1.25f;   // Compact style: star 2 px bigger...
+                    dx = 1f;             // ...and 1 px to the right
                 }
             } else {
                 HudElement element = style == HudStyle.VANILLA ? HudElement.MC_RIGHT : HudElement.MAIN;
@@ -279,9 +294,9 @@ public final class ClientEvents {
                     float fx;
                     float fy;
                     switch (style) {
-                        case XENOVERSE -> { fx = 0.866f; fy = 0.715f; }  // ao lado do fim das barras, parte de baixo
-                        case MODERN -> { fx = 1.046f; fy = 0.12f; }      // a direita da barra de vida
-                        default -> { fx = 1.078f; fy = 0.65f; }          // a direita das barras (Vanilla)
+                        case XENOVERSE -> { fx = 0.866f; fy = 0.715f; }  // next to the end of the bars, lower part
+                        case MODERN -> { fx = 1.046f; fy = 0.12f; }      // right of the health bar
+                        default -> { fx = 1.078f; fy = 0.65f; }          // right of the bars (Vanilla)
                     }
                     if (box.mirrored()) fx = 1f - fx;
                     x = box.x() + box.width() * fx;
@@ -289,20 +304,24 @@ public final class ClientEvents {
                 }
             }
         } catch (Throwable t) {
-            // usa a posicao de reserva
+            // use the fallback position
         }
-        g.drawString(mc.font, "★", Math.round(x - mc.font.width("★") / 2f), Math.round(y - 4), GOLD, true);
+        g.pose().pushPose();
+        g.pose().translate(x + dx, y, 0);
+        g.pose().scale(starScale, starScale, 1f);
+        g.drawString(mc.font, "★", -Math.round(mc.font.width("★") / 2f), -4, GOLD, true);
+        g.pose().popPose();
     }
 
-    /** Favorita / desfavorita uma forma (usado pelo menu de Habilidades e pelo Seletor de Formas). */
+    /** Favorites / unfavorites a form (used by the Skills menu and by the Form Selector). */
     private static void toggleFavorite(Minecraft mc, Fav fav) {
         List<Fav> favs = FavoriteStore.get();
         if (favs.contains(fav)) {
             favs.remove(fav);
-            msg(mc, "§7Quick Shift: forma removida dos favoritos");
+            msg(mc, tr(ChatFormatting.GRAY, "removed"));
         } else {
             if (favs.size() >= QSConfig.maxFavorites()) {
-                msg(mc, "§cQuick Shift: máximo de " + QSConfig.maxFavorites() + " favoritos");
+                msg(mc, tr(ChatFormatting.RED, "max", QSConfig.maxFavorites()));
                 return;
             }
             StatsData stats = StatsProvider.get(StatsCapability.INSTANCE, mc.player).orElse(null);
@@ -310,16 +329,16 @@ public final class ClientEvents {
                     ? TransformationsHelper.isSelectableStackForm(stats, fav.group, fav.name)
                     : TransformationsHelper.isSelectableForm(stats, fav.group, fav.name));
             if (!ok) {
-                msg(mc, "§cQuick Shift: essa forma ainda não está liberada");
+                msg(mc, tr(ChatFormatting.RED, "locked"));
                 return;
             }
-            String masteryError = FavRules.masteryError(stats, fav);
+            Component masteryError = FavRules.masteryError(stats, fav);
             if (masteryError != null) {
-                msg(mc, "§cQuick Shift: " + masteryError);
+                msg(mc, masteryError.copy().withStyle(ChatFormatting.RED));
                 return;
             }
             favs.add(fav);
-            msg(mc, "§6Quick Shift: favorito #" + favs.size());
+            msg(mc, tr(ChatFormatting.GOLD, "favorite_n", favs.size()));
         }
         FavoriteStore.save();
         if (quickMode) {
@@ -331,9 +350,9 @@ public final class ClientEvents {
         }
     }
 
-    // ------------------------------------------------------------------ Seletor de Formas (menu radial)
+    // ------------------------------------------------------------------ Form Selector (radial menu)
 
-    /** Clique direito numa forma do Seletor de Formas = favoritar / desfavoritar (o clique nativo seleciona a forma). */
+    /** Right click on a form in the Form Selector = favorite / unfavorite (the native click selects the form). */
     @SubscribeEvent
     public static void onRadialClick(ScreenEvent.MouseButtonPressed.Pre e) {
         if (!(e.getScreen() instanceof UtilityMenuScreen screen) || e.getButton() != 1) return;
@@ -343,11 +362,11 @@ public final class ClientEvents {
             toggleFavorite(Minecraft.getInstance(), fav);
             e.setCanceled(true);
         } catch (Throwable t) {
-            // Nunca derrubar o menu do DMZ por causa do addon.
+            // Never break the DMZ menu because of the addon.
         }
     }
 
-    /** Estrelas numeradas (menores) nas formas favoritas + dica fixa no canto inferior direito. */
+    /** Small numbered stars on the favorite forms + a hint in the bottom-right corner. */
     @SubscribeEvent
     public static void onRadialRender(ScreenEvent.Render.Post e) {
         if (!(e.getScreen() instanceof UtilityMenuScreen screen)) return;
@@ -356,20 +375,20 @@ public final class ClientEvents {
         try {
             drawRadialFavorites(screen, g, mc);
         } catch (Throwable t) {
-            // so deixa de desenhar as estrelas
+            // just stops drawing the stars
         }
         try {
             if (hoveringFormCategory(screen, e.getMouseX(), e.getMouseY())) {
                 drawRightClickHint(g, mc, screen.width, screen.height);
             }
         } catch (Throwable t) {
-            // sem dica
+            // no hint
         }
     }
 
     /**
-     * Mouse sobre "Superformas", "Formas Extras", "Habilidades Empilhaveis" ou sobre uma forma dentro delas?
-     * (Os 3 grupos sao os nos cujos filhos sao formas.)
+     * Is the mouse over "Superforms", "Extra Forms", "Stackable Abilities" or over a form inside them?
+     * (These 3 groups are the nodes whose children are forms.)
      */
     private static boolean hoveringFormCategory(UtilityMenuScreen screen, double mouseX, double mouseY) throws Exception {
         float cx = ((Number) invoke(screen, "getUiWidth")).floatValue() / 2f;
@@ -388,10 +407,10 @@ public final class ClientEvents {
         return false;
     }
 
-    /** "pressione [mouse com o botao direito] para favoritar", no canto inferior direito. */
+    /** "press [mouse with right button] to favorite", in the bottom-right corner. */
     private static void drawRightClickHint(GuiGraphics g, Minecraft mc, int w, int h) {
-        String before = "pressione ";
-        String after = " para favoritar";
+        String before = Component.translatable("hint.dmzquickshift.before").getString();
+        String after = Component.translatable("hint.dmzquickshift.after").getString();
         int iconW = 9;
         int total = mc.font.width(before) + iconW + 2 + mc.font.width(after);
         int x = w - total - 8;
@@ -401,7 +420,7 @@ public final class ClientEvents {
         g.drawString(mc.font, before, x, y, 0xDDDDDD, true);
         int ix = x + mc.font.width(before) + 1;
         int iy = y - 2;
-        // icone de mouse: contorno claro, corpo escuro, botao direito destacado em dourado
+        // mouse icon: light outline, dark body, right button highlighted in gold
         g.fill(ix, iy, ix + 9, iy + 12, 0xFFCCCCCC);
         g.fill(ix + 1, iy + 1, ix + 8, iy + 11, 0xFF2B2B2B);
         g.fill(ix + 5, iy + 1, ix + 8, iy + 5, GOLD | 0xFF000000);
@@ -412,9 +431,9 @@ public final class ClientEvents {
     }
 
     /**
-     * Desenha "1★", "2★"... (pequenos) no canto das formas favoritas do menu radial.
-     * Repete a mesma geometria que o DMZ usa para posicionar as fatias: cada anel (nivel) tem raio proprio e os
-     * filhos ficam distribuidos em torno do angulo do pai.
+     * Draws small "1★", "2★"... in the corner of the favorite forms of the radial menu.
+     * It repeats the geometry DMZ uses to place the slices: each ring (level) has its own radius and the
+     * children are spread around the parent's angle.
      */
     private static void drawRadialFavorites(UtilityMenuScreen screen, GuiGraphics g, Minecraft mc) throws Exception {
         List<Fav> favs = FavoriteStore.get();
@@ -463,7 +482,7 @@ public final class ClientEvents {
         }
     }
 
-    /** Forma (grupo/nome/stack) de um no do menu radial; null se o no nao for uma forma. */
+    /** Form (group/name/stack) of a radial menu node; null if the node is not a form. */
     private static Fav formOfNode(Object node) throws Exception {
         if (node == null) return null;
         Class<?> c = node.getClass();
@@ -476,7 +495,7 @@ public final class ClientEvents {
         return new Fav(group, form, stack);
     }
 
-    /** Forma sob o mouse no Seletor de Formas (null se nao for uma forma). */
+    /** Form under the mouse in the Form Selector (null if it is not a form). */
     private static Fav hoveredRadialForm(UtilityMenuScreen screen, double mouseX, double mouseY) throws Exception {
         float cx = ((Number) invoke(screen, "getUiWidth")).floatValue() / 2f;
         float cy = ((Number) invoke(screen, "getUiHeight")).floatValue() / 2f;
@@ -497,17 +516,17 @@ public final class ClientEvents {
         return f.get(o);
     }
 
-    // ------------------------------------------------------------------ menu de Habilidades
+    // ------------------------------------------------------------------ Skills menu
 
-    /** Clique direito numa forma = favoritar / desfavoritar. */
+    /** Right click on a form = favorite / unfavorite. */
     @SubscribeEvent
     public static void onMouseClick(ScreenEvent.MouseButtonPressed.Pre e) {
         if (!(e.getScreen() instanceof SkillsMenuScreen screen) || e.getButton() != 1) return;
         try {
             if (!"FORMS".equals(String.valueOf(field(screen, "currentCategory")))) return;
 
-            // O menu desenha tudo numa escala propria: o mouse precisa ser convertido para as
-            // coordenadas dele (toUiX/toUiY), igual ao clique esquerdo nativo faz.
+            // The menu draws everything in its own scale: the mouse must be converted to its coordinates
+            // (toUiX/toUiY), exactly like the native left click does.
             double ux = ((Number) invoke(screen, "toUiX", e.getMouseX())).doubleValue();
             double uy = ((Number) invoke(screen, "toUiY", e.getMouseY())).doubleValue();
             Object node = invoke(screen, "getHoveredFormNode", ux, uy);
@@ -526,7 +545,7 @@ public final class ClientEvents {
         }
     }
 
-    /** Desenha "1★", "2★"... em dourado no canto de cada forma favorita. */
+    /** Draws golden "1★", "2★"... in the corner of each favorite form. */
     @SubscribeEvent
     public static void onScreenRender(ScreenEvent.Render.Post e) {
         if (!(e.getScreen() instanceof SkillsMenuScreen screen)) return;
@@ -546,7 +565,7 @@ public final class ClientEvents {
                     String group = (String) field(node, "group");
                     FormConfig.FormData data = (FormConfig.FormData) field(node, "data");
                     if (!fav.group.equals(group) || data == null || !fav.name.equals(data.getName())) continue;
-                    // nodeScreenX/Y = centro da forma, em coordenadas do menu (que usa escala propria).
+                    // nodeScreenX/Y = center of the form, in menu coordinates (the menu uses its own scale).
                     float x = ((Number) invoke(screen, "nodeScreenX", node)).floatValue();
                     float y = ((Number) invoke(screen, "nodeScreenY", node)).floatValue();
                     g.pose().pushPose();
@@ -558,11 +577,11 @@ public final class ClientEvents {
                 }
             }
         } catch (Throwable t) {
-            // ignora: so deixa de desenhar a estrelinha
+            // ignore: the star just is not drawn
         }
     }
 
-    // ------------------------------------------------------------------ reflexao (campos/metodos privados do DMZ)
+    // ------------------------------------------------------------------ reflection (private DMZ fields/methods)
 
     private static Object field(Object o, String name) throws Exception {
         Class<?> c = o.getClass();

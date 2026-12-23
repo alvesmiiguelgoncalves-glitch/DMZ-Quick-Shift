@@ -6,7 +6,12 @@ license="GPL-3.0"
 modId="dmzquickshift"
 version="${version}"
 displayName="DMZ: Quick Shift"
-description='''Addon do DragonMine Z: favorite ate 4 transformacoes (botao direito no menu de Habilidades) e use o modo de transformacao rapida.'''
+authors="Kittiwakey"
+description='''An addon for DragonMine Z by Kittiwakey.
+
+Favorite up to 4 forms (right-click a form in the Skills menu or in the Form Selector) and switch between them with a single key press in "quick transformation mode": favorites are followed in the order you chose, stacks like Kaio-ken go on top, and descending walks back through the same history.
+
+Requires DragonMine Z.'''
 
 [[dependencies.dmzquickshift]]
 modId="forge"

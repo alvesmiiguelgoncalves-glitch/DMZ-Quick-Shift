@@ -1,5 +1,6 @@
 package com.quickshift;
 
+import com.quickshift.server.QuickShiftServer;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
@@ -9,8 +10,6 @@ import net.minecraftforge.network.NetworkDirection;
 import net.minecraftforge.network.NetworkEvent;
 import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.simple.SimpleChannel;
-
-import com.quickshift.server.QuickShiftServer;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -38,7 +37,7 @@ public final class Net {
                 OwnsPacket::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
     }
 
-    /** Liga/desliga o modo rapido e envia a lista de favoritos (o servidor revalida tudo). */
+    /** Turns quick mode on/off and sends the favorites list (the server validates everything again). */
     public static final class ModePacket {
         public final boolean enabled;
         public final List<Fav> favs;
@@ -84,7 +83,7 @@ public final class Net {
         }
     }
 
-    /** Tecla de transformar (ASCEND) ou de destransformar (DESCEND) apertada no modo rapido. */
+    /** Transform key (ASCEND) or descend key (DESCEND) pressed in quick mode. */
     public static final class ActionPacket {
         public static final byte ASCEND = 0;
         public static final byte DESCEND = 1;
@@ -114,7 +113,7 @@ public final class Net {
         }
     }
 
-    /** Servidor -> cliente: "o addon cuida da tecla de transformar agora?" (true) ou "o DMZ nativo cuida" (false). */
+    /** Server -> client: "does the addon own the transform key now?" (true) or "native DMZ does" (false). */
     public static final class OwnsPacket {
         public final boolean owns;
 

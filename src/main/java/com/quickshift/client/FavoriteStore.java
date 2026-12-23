@@ -3,6 +3,7 @@ package com.quickshift.client;
 import com.google.gson.Gson;
 import com.google.gson.reflect.TypeToken;
 import com.quickshift.Fav;
+import com.quickshift.QSConfig;
 import net.minecraftforge.fml.loading.FMLPaths;
 
 import java.io.IOException;
@@ -11,7 +12,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Guarda os favoritos em config/dmzquickshift_favorites.json (ordem = ordem em que foram favoritados). */
+/** Keeps the favorites in config/dmzquickshift_favorites.json (order = the order they were favorited). */
 public final class FavoriteStore {
     private static final Gson GSON = new Gson();
     private static final List<Fav> FAVS = new ArrayList<>();
@@ -31,7 +32,7 @@ public final class FavoriteStore {
                 if (Files.exists(p)) {
                     List<Fav> l = GSON.fromJson(Files.readString(p), new TypeToken<List<Fav>>() {}.getType());
                     if (l != null) FAVS.addAll(l);
-                    while (FAVS.size() > com.quickshift.QSConfig.maxFavorites()) FAVS.remove(FAVS.size() - 1);
+                    while (FAVS.size() > QSConfig.maxFavorites()) FAVS.remove(FAVS.size() - 1);
                 }
             } catch (Exception ignored) {
             }
