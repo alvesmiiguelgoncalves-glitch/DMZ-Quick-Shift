@@ -8,6 +8,11 @@ public final class QSConfig {
     public static final ForgeConfigSpec.IntValue MAX_FAVORITES;
     public static final ForgeConfigSpec.IntValue MIN_MASTERY_PERCENT;
 
+    /** Client-only visual options (config/dmzquickshift-client.toml). */
+    public static final ForgeConfigSpec CLIENT_SPEC;
+    public static final ForgeConfigSpec.BooleanValue SHOW_CAPTION;
+    public static final ForgeConfigSpec.BooleanValue SHOW_INDICATOR;
+
     static {
         ForgeConfigSpec.Builder b = new ForgeConfigSpec.Builder();
         b.push("quickshift");
@@ -17,6 +22,15 @@ public final class QSConfig {
                 .defineInRange("minMasteryPercent", 0, 0, 100);
         b.pop();
         SPEC = b.build();
+
+        ForgeConfigSpec.Builder c = new ForgeConfigSpec.Builder();
+        c.push("visual");
+        SHOW_CAPTION = c.comment("Show the on-screen caption when quick mode is turned on or off.")
+                .define("showCaption", true);
+        SHOW_INDICATOR = c.comment("Show the golden star indicator next to the HUD while quick mode is on.")
+                .define("showIndicator", true);
+        c.pop();
+        CLIENT_SPEC = c.build();
     }
 
     private QSConfig() {}
@@ -26,6 +40,22 @@ public final class QSConfig {
             return MAX_FAVORITES.get();
         } catch (IllegalStateException e) {
             return 4;
+        }
+    }
+
+    public static boolean showCaption() {
+        try {
+            return SHOW_CAPTION.get();
+        } catch (IllegalStateException e) {
+            return true;
+        }
+    }
+
+    public static boolean showIndicator() {
+        try {
+            return SHOW_INDICATOR.get();
+        } catch (IllegalStateException e) {
+            return true;
         }
     }
 

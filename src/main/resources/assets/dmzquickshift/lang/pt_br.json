@@ -1,9 +1,8 @@
 {
   "key.categories.dmzquickshift": "DMZ: Quick Shift",
   "key.dmzquickshift.toggle": "Modo de Transformação Rápida",
-
-  "msg.dmzquickshift.on": "Quick Shift: modo rápido ATIVADO",
-  "msg.dmzquickshift.off": "Quick Shift: modo normal",
+  "msg.dmzquickshift.on": "Troca Rápida: Ativado",
+  "msg.dmzquickshift.off": "Troca Rápida: Desativado",
   "msg.dmzquickshift.no_favorites": "Quick Shift: favorite algumas formas primeiro (botão direito numa forma no menu de Habilidades ou no Seletor de Formas).",
   "msg.dmzquickshift.removed": "Quick Shift: forma removida dos favoritos",
   "msg.dmzquickshift.favorite_n": "Quick Shift: favorito #%s",
@@ -13,11 +12,14 @@
   "msg.dmzquickshift.stack_unavailable": "Quick Shift: stack indisponível agora",
   "msg.dmzquickshift.stack_incompatible": "Quick Shift: stack incompatível com a forma atual",
   "msg.dmzquickshift.form_unavailable": "Quick Shift: forma indisponível agora",
-
   "hint.dmzquickshift.before": "pressione ",
   "hint.dmzquickshift.after": " para favoritar",
-
   "config.dmzquickshift.max_favorites": "Máximo de favoritos",
   "config.dmzquickshift.min_mastery": "Maestria mínima (%)",
-  "config.dmzquickshift.note": "Maestria 0% = sem requisito para favoritar"
+  "config.dmzquickshift.note": "Maestria 0% = sem requisito para favoritar",
+  "key.dmzquickshift.return_base": "Voltar à Forma Base",
+  "config.dmzquickshift.caption": "Legenda de Modo Rápido",
+  "config.dmzquickshift.indicator": "Indicador visual",
+  "config.dmzquickshift.enabled": "Ativado",
+  "config.dmzquickshift.disabled": "Desativado"
 }

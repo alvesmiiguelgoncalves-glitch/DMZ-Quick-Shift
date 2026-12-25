@@ -87,6 +87,7 @@ public final class Net {
     public static final class ActionPacket {
         public static final byte ASCEND = 0;
         public static final byte DESCEND = 1;
+        public static final byte BASE = 2;       // "Return to Base Form" key
         public final byte type;
 
         public ActionPacket(byte type) {
@@ -108,6 +109,7 @@ public final class Net {
                 if (p == null) return;
                 if (m.type == ASCEND) QuickShiftServer.ascend(p);
                 else if (m.type == DESCEND) QuickShiftServer.descend(p);
+                else if (m.type == BASE) QuickShiftServer.returnToBase(p);
             });
             c.setPacketHandled(true);
         }

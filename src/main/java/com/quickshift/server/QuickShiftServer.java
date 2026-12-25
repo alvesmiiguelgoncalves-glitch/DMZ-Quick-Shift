@@ -252,6 +252,31 @@ public final class QuickShiftServer {
                 : TransformationsHelper.isSelectableForm(stats, d.group, d.name);
     }
 
+    // ------------------------------------------------------------------ return to base form
+
+    /** "Return to Base Form" key: drops every form and stack at once. Works in and out of quick mode. */
+    public static void returnToBase(ServerPlayer p) {
+        StatsProvider.get(StatsCapability.INSTANCE, p).ifPresent(stats -> {
+            var ch = stats.getCharacter();
+            boolean any = ch.hasActiveForm() || ch.hasActiveStackForm();
+            if (ch.hasActiveStackForm()) clearStack(p, ch);
+            if (ch.hasActiveForm()) TransformationsHelper.revertToBaseForm(p, stats);
+            if (any) {
+                sound(p, MainSounds.INSTA_FORM_OFF);
+                StatsSyncS2C.sendRequested(p);
+            }
+            State s = STATES.get(p.getUUID());
+            if (s != null) {
+                s.history.clear();
+                s.next = 0;
+                s.last = snap(ch);
+                saveHistory(p, s);
+            } else {
+                p.getPersistentData().remove(HISTORY_KEY);
+            }
+        });
+    }
+
     // ------------------------------------------------------------------ transform (only when native DMZ cannot reach it)
 
     public static void ascend(ServerPlayer p) {

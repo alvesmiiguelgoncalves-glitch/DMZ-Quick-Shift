@@ -15,6 +15,7 @@ public class QuickShiftMod {
 
     public QuickShiftMod() {
         ModLoadingContext.get().registerConfig(ModConfig.Type.COMMON, QSConfig.SPEC);
+        ModLoadingContext.get().registerConfig(ModConfig.Type.CLIENT, QSConfig.CLIENT_SPEC);
         Net.register();
         DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
                 () -> () -> com.quickshift.client.QuickShiftConfigScreen.register());

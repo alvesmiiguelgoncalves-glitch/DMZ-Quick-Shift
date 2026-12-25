@@ -1,9 +1,8 @@
 {
   "key.categories.dmzquickshift": "DMZ: Quick Shift",
   "key.dmzquickshift.toggle": "Quick Transformation Mode",
-
-  "msg.dmzquickshift.on": "Quick Shift: quick mode ON",
-  "msg.dmzquickshift.off": "Quick Shift: normal mode",
+  "msg.dmzquickshift.on": "Quick Shift: Enabled",
+  "msg.dmzquickshift.off": "Quick Shift: Disabled",
   "msg.dmzquickshift.no_favorites": "Quick Shift: favorite some forms first (right-click a form in the Skills menu or the Form Selector).",
   "msg.dmzquickshift.removed": "Quick Shift: form removed from favorites",
   "msg.dmzquickshift.favorite_n": "Quick Shift: favorite #%s",
@@ -13,11 +12,14 @@
   "msg.dmzquickshift.stack_unavailable": "Quick Shift: stack not available right now",
   "msg.dmzquickshift.stack_incompatible": "Quick Shift: stack is not compatible with the current form",
   "msg.dmzquickshift.form_unavailable": "Quick Shift: form not available right now",
-
   "hint.dmzquickshift.before": "press ",
   "hint.dmzquickshift.after": " to favorite",
-
   "config.dmzquickshift.max_favorites": "Max favorites",
   "config.dmzquickshift.min_mastery": "Minimum mastery (%)",
-  "config.dmzquickshift.note": "Mastery 0% = no requirement to favorite"
+  "config.dmzquickshift.note": "Mastery 0% = no requirement to favorite",
+  "key.dmzquickshift.return_base": "Return to Base Form",
+  "config.dmzquickshift.caption": "Quick Mode Caption",
+  "config.dmzquickshift.indicator": "Visual Indicator",
+  "config.dmzquickshift.enabled": "Enabled",
+  "config.dmzquickshift.disabled": "Disabled"
 }

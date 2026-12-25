@@ -15,10 +15,16 @@ public final class ClientModEvents {
             "key.dmzquickshift.toggle", KeyConflictContext.IN_GAME,
             InputConstants.Type.KEYSYM, InputConstants.KEY_U, "key.categories.dmzquickshift");
 
+    /** Returns the player to the base form (works in and out of quick mode). Unbound by default. */
+    public static final KeyMapping RETURN_BASE_KEY = new KeyMapping(
+            "key.dmzquickshift.return_base", KeyConflictContext.IN_GAME,
+            InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), "key.categories.dmzquickshift");
+
     private ClientModEvents() {}
 
     @SubscribeEvent
     public static void onRegisterKeys(RegisterKeyMappingsEvent e) {
         e.register(TOGGLE_KEY);
+        e.register(RETURN_BASE_KEY);
     }
 }

@@ -5,6 +5,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
@@ -31,7 +32,7 @@ public final class QuickShiftConfigScreen extends Screen {
     protected void init() {
         int w = 220;
         int x = (width - w) / 2;
-        int y = height / 2 - 40;
+        int y = height / 2 - 62;
         addRenderableWidget(new IntSlider(x, y, w, 20, Component.translatable("config.dmzquickshift.max_favorites"),
                 1, 8, QSConfig.maxFavorites(), v -> {
                     QSConfig.MAX_FAVORITES.set(v);
@@ -42,17 +43,33 @@ public final class QuickShiftConfigScreen extends Screen {
                     QSConfig.MIN_MASTERY_PERCENT.set(v);
                     QSConfig.MIN_MASTERY_PERCENT.save();
                 }));
+        addRenderableWidget(toggle(x, y + 56, w, "config.dmzquickshift.caption", QSConfig.showCaption(), v -> {
+            QSConfig.SHOW_CAPTION.set(v);
+            QSConfig.SHOW_CAPTION.save();
+        }));
+        addRenderableWidget(toggle(x, y + 84, w, "config.dmzquickshift.indicator", QSConfig.showIndicator(), v -> {
+            QSConfig.SHOW_INDICATOR.set(v);
+            QSConfig.SHOW_INDICATOR.save();
+        }));
         addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, b -> onClose())
-                .bounds(x, y + 64, w, 20).build());
+                .bounds(x, y + 118, w, 20).build());
     }
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partial) {
         renderBackground(g);
-        g.drawCenteredString(font, title, width / 2, height / 2 - 70, 0xFFFFFF);
+        g.drawCenteredString(font, title, width / 2, height / 2 - 90, 0xFFFFFF);
         g.drawCenteredString(font, Component.translatable("config.dmzquickshift.note"),
-                width / 2, height / 2 + 52, 0xAAAAAA);
+                width / 2, height / 2 + 82, 0xAAAAAA);
         super.render(g, mouseX, mouseY, partial);
+    }
+
+    private static CycleButton<Boolean> toggle(int x, int y, int w, String labelKey, boolean initial,
+                                               java.util.function.Consumer<Boolean> onChange) {
+        return CycleButton.booleanBuilder(Component.translatable("config.dmzquickshift.enabled"),
+                        Component.translatable("config.dmzquickshift.disabled"))
+                .withInitialValue(initial)
+                .create(x, y, w, 20, Component.translatable(labelKey), (button, value) -> onChange.accept(value));
     }
 
     @Override
