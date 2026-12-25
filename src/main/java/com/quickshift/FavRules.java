@@ -26,6 +26,26 @@ public final class FavRules {
         return Component.translatable("msg.dmzquickshift.mastery", String.format("%.0f", pct), need);
     }
 
+    /**
+     * Does this favorite still exist in the current configuration (form not deleted, valid for the character's race)?
+     * When it cannot be told (e.g. race not recognized by the lookup), it answers true so nothing is removed wrongly.
+     */
+    public static boolean stillExists(StatsData stats, Fav fav) {
+        if (fav.stack) {
+            var all = ConfigManager.getAllStackForms();
+            if (all == null || all.isEmpty()) return true;
+            return ConfigManager.getStackForm(fav.group, fav.name) != null;
+        }
+        var ch = stats.getCharacter();
+        for (String race : new String[]{ch.getRaceName(), ch.getRace()}) {
+            if (race == null) continue;
+            var forms = ConfigManager.getAllFormsForRace(race);
+            if (forms == null || forms.isEmpty()) continue;   // this race string is not recognized by the lookup
+            return ConfigManager.getForm(race, fav.group, fav.name) != null;
+        }
+        return true;
+    }
+
     private static FormConfig.FormData lookup(com.dragonminez.common.stats.character.Character ch, Fav fav) {
         if (fav.stack) {
             FormConfig fc = ConfigManager.getStackFormGroup(fav.group);

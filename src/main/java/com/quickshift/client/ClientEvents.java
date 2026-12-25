@@ -80,6 +80,10 @@ public final class ClientEvents {
         if (e.phase != TickEvent.Phase.START) return;
 
         while (ClientModEvents.TOGGLE_KEY.consumeClick()) toggleMode(mc);
+        if (quickMode && FavoriteStore.get().isEmpty()) exitQuickMode(true);   // e.g. other race / deleted forms
+        while (ClientModEvents.RETURN_BASE_KEY.consumeClick()) {
+            Net.CHANNEL.sendToServer(new Net.ActionPacket(Net.ActionPacket.BASE));
+        }
 
         boolean free = mc.screen == null && !physicalDown(mc, KeyBinds.SECOND_FUNCTION_KEY);
         // The PHYSICAL key state is ALWAYS tracked (even while native DMZ handles the keys): holding G during a
@@ -121,10 +125,10 @@ public final class ClientEvents {
             Net.CHANNEL.sendToServer(new Net.ModePacket(true, new ArrayList<>(FavoriteStore.get())));
             ownsAscend = false;
             updateDmzKeys();
-            msg(mc, tr(ChatFormatting.GOLD, "on"));
+            caption(mc, "on");
         } else {
             exitQuickMode(true);
-            msg(mc, tr(ChatFormatting.GRAY, "off"));
+            caption(mc, "off");
         }
     }
 
@@ -242,6 +246,11 @@ public final class ClientEvents {
         if (mc.player != null) mc.player.displayClientMessage(text, true);
     }
 
+    /** Quick mode on/off caption (same color for both; can be turned off in the config). */
+    private static void caption(Minecraft mc, String key) {
+        if (QSConfig.showCaption()) msg(mc, tr(ChatFormatting.WHITE, key));
+    }
+
     /** Translatable action-bar message (keys live in assets/dmzquickshift/lang). */
     private static Component tr(ChatFormatting color, String key, Object... args) {
         return Component.translatable("msg.dmzquickshift." + key, args).withStyle(color);
@@ -253,7 +262,7 @@ public final class ClientEvents {
      */
     @SubscribeEvent
     public static void onHud(RenderGuiEvent.Post e) {
-        if (!quickMode) return;
+        if (!quickMode || !QSConfig.showIndicator()) return;
         GuiGraphics g = e.getGuiGraphics();
         Minecraft mc = Minecraft.getInstance();
         float x = g.guiWidth() / 2f + 91 + 26;   // fallback: right of the hotbar

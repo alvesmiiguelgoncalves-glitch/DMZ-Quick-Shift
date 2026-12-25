@@ -24,7 +24,12 @@ Favorite up to 4 forms and switch between them with one key in "quick transforma
    - The keys the addon takes over are turned off for DMZ only while the addon owns them, and are restored when you
      leave quick mode, log out or open the Controls screen. Addon switches cost no ki.
 
-Favorites are stored in `config/dmzquickshift_favorites.json`.
+### Return to Base Form key
+A separate key (**Return to Base Form**, unbound by default: set it in Controls) drops every form and stack at
+once. It works in and out of quick mode and also clears the quick-mode history.
+
+Favorites are stored in `config/dmzquickshift_favorites.json`, one list per world (save name or server address)
+and per race. Favorites whose form no longer exists in the DMZ configuration are removed automatically.
 
 ## Configuration
 In **Mods > DMZ: Quick Shift > Config** (or `config/dmzquickshift-common.toml`):
@@ -32,7 +37,11 @@ In **Mods > DMZ: Quick Shift > Config** (or `config/dmzquickshift-common.toml`):
 - **Minimum mastery (%)** needed to favorite a form (0 to 100, default 0 = no requirement), as a % of the form's
   maximum mastery.
 
-The server validates both values with its own config, so on a server the server's config applies.
+- **Quick Mode Caption** (on/off): the caption shown when quick mode is turned on or off.
+- **Visual Indicator** (on/off): the golden star shown next to the HUD while quick mode is on.
+  (These two are client-side: `config/dmzquickshift-client.toml`.)
+
+The server validates the first two values with its own config, so on a server the server's config applies.
 
 ## Building
 This is a separate addon: it does **not** contain DragonMine Z, it only depends on it (see `mods.toml`).
